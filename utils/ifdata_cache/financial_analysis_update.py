@@ -142,6 +142,14 @@ def validate_candidate(cosif, sources, period, *, rules=None, overrides=None, kn
             required = name.startswith(("Balanço: Ativo", "Balanço: composição", "DRE: resultado"))
             blocking = (check["status"] == "N/D" and required) or (
                 check["status"] == "Divergência" and critical and abs(difference) > rules["rounding_brl"] + .0001)
+            # Setembro e dezembro acumulam o fechamento de junho. Conglomerado que
+            # estreou depois de junho não tem esse fechamento: o resultado acumulado
+            # fica indisponível por construção, não por erro contábil.
+            if (blocking and check["status"] == "N/D" and name.startswith("DRE: resultado")
+                    and period[4:] in {"09", "12"}
+                    and not institution_history.DATA_BASE.eq(period[:4] + "06").any()):
+                blocking = False
+                check = {**check, "note": "Conglomerado sem o fechamento de junho; resultado acumulado indisponível."}
             if check["status"] == "Divergência" and name.startswith("Subcontas") and abs(difference) > rules["rounding_brl"] + .0001:
                 blocking = True
             target = "errors" if blocking else "warnings"
