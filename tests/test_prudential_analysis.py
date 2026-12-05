@@ -385,3 +385,17 @@ def test_roe_uses_average_equity_with_prior_year_end_and_stays_missing_without_i
     assert ROE_LIMITATION in analysis.limitations and not any("Não utiliza PL médio" in item for item in analysis.limitations)
     notes = [cell.value for cell in analysis.sheets["Validações"].cells.values() if str(cell.value).startswith("ROE:")]
     assert notes == [ROE_LIMITATION]
+
+
+def test_update_gate_accepts_september_result_of_a_conglomerate_born_after_june(simple_sources):
+    """Setembro acumula junho: quem estreou depois de junho não tem o que acumular."""
+    from utils.ifdata_cache.financial_analysis_update import validate_candidate
+    nascido = simple_sources.assign(DATA_BASE="202609")
+    report = validate_candidate(nascido, {}, "202609")
+    assert not [item for item in report["errors"] if item["check"].startswith("DRE: resultado")]
+    avisos = [item for item in report["warnings"] if item["check"].startswith("DRE: resultado")]
+    assert avisos and all("fechamento de junho" in item["note"] for item in avisos)
+    # Com o fechamento de junho no histórico, a conferência volta a valer por inteiro.
+    com_junho = pd.concat([simple_sources.assign(DATA_BASE="202606"), nascido])
+    assert not [item for item in validate_candidate(com_junho, {}, "202609")["warnings"]
+                if "fechamento de junho" in item.get("note", "")]
