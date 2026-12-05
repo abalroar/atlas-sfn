@@ -36,6 +36,9 @@ KINDS = {"bootstrap", "financeiro", "individual", "mercado_credito_sgs", "mercad
 HEX = re.compile(r"[a-f0-9]{64}\Z")
 MAX_FILE = 64_000_000
 ATLAS_FILES = ("atlas-pf.json", "atlas-pj.json", "atlas-validation.json")
+# Respostas do operador à revisão de contas. A API pública não recebe decisões
+# contábeis; elas entram por commit revisado neste arquivo.
+OPERATOR_DECISIONS = ROOT / "data/review/cosif_decisions.json"
 ATLAS_UFS = {"AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"}
 
 
@@ -47,6 +50,21 @@ class NeedsReview(RunnerError):
     def __init__(self, report):
         super().__init__("Há contas ou divergências para revisão; a geração publicada foi preservada")
         self.report = report
+
+
+def operator_decisions(path=None, *, recorded=()):
+    """Respostas versionadas, no formato de ``update``: {id: {"row": linha ou None}}.
+
+    Itens já gravados na base publicada não são repetidos no registro.
+    """
+    path = Path(path or OPERATOR_DECISIONS)
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or any(not isinstance(key, str) or not isinstance(value, dict) for key, value in data.items()):
+        raise RunnerError("Arquivo de decisões do operador inválido")
+    known = set(recorded)
+    return {key: {"row": value.get("row")} for key, value in data.items() if key not in known}
 
 
 def digest(path):
@@ -450,6 +468,9 @@ def update_individual(root, manager, period, progress):
     receipt_path.write_text(json.dumps(source_receipt, ensure_ascii=False, allow_nan=False, default=str), encoding="utf-8")
     cache.add_period(result.dados)
     decisions = manager.get_cache("bloprudencial").cosif_decisions()
+    extra = operator_decisions(recorded={item["id"] for item in decisions})
+    decisions = decisions + [{"id": key, "account": key.split(":")[2] if key.count(":") == 2 else None, "row": value["row"]}
+                             for key, value in extra.items()]
     items = pending_items(individual_review(cache, period, row_overrides(decisions)), {item["id"] for item in decisions})
     if items:
         raise NeedsReview({"period": period, "pending_review": items[:40], "pending_count": len(items)})
@@ -479,7 +500,9 @@ def refresh_sources(root, plan, progress):
     with writable_cache_context():
         if kind in {"financeiro", "tudo"}:
             from utils.ifdata_cache.financial_analysis_update import update
+            recorded = {item["id"] for item in manager.get_cache("bloprudencial").cosif_decisions()}
             report, _ = update(root, period=plan.get("period", "").replace("-", "") or None,
+                               decisions=operator_decisions(recorded=recorded) or None,
                                progress=lambda message: progress.update(.25, message))
             if report["status"] == "needs_review":
                 raise NeedsReview({"period": report.get("period"), "pending_review": report.get("pending_review", [])[:40]})

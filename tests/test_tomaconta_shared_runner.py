@@ -491,6 +491,7 @@ def test_individual_uses_approved_mappings_preserves_receipts_and_refreshes_ifda
             return Result()
     class Progress:
         def update(self, *args): pass
+    monkeypatch.setattr(r, "OPERATOR_DECISIONS", tmp_path / "sem-decisoes.json")
     monkeypatch.setattr(mappings, "row_overrides", lambda decisions: {"existing": "approved-row"})
     def check(cache, period, overrides):
         assert overrides == {"existing": "approved-row"};return []
@@ -695,3 +696,45 @@ def test_runner_identifies_itself_with_fixed_application_user_agent(monkeypatch)
     assert calls[0].get_header("User-agent") == "AtlasSFNSharedRunner/1.0 (+https://github.com/abalroar/atlas-sfn)"
     assert r.API_ROOT == "https://matheusprat.es/tomaconta/api/shared"
     assert r.AUDIENCE == "https://matheusprat.es/tomaconta/api/shared/runner"
+
+
+def test_operator_decisions_skip_recorded_items_and_reject_invalid_file(tmp_path):
+    path = tmp_path / "cosif_decisions.json"
+    assert r.operator_decisions(path) == {}
+    path.write_text(json.dumps({"nova:4060:7970000009": {"row": None, "reason": "Grupo 7.9.7"},
+                                "nova:4010:7970000009": {"row": None, "reason": "Grupo 7.9.7"}}), encoding="utf-8")
+    assert r.operator_decisions(path, recorded={"nova:4010:7970000009"}) == {"nova:4060:7970000009": {"row": None}}
+    path.write_text(json.dumps([{"id": "nova:4060:7970000009"}]), encoding="utf-8")
+    with pytest.raises(r.RunnerError):
+        r.operator_decisions(path)
+
+
+def test_versioned_operator_decisions_answer_september_review():
+    decisions = r.operator_decisions()
+    assert set(decisions) == {f"nova:{doc}:{account}" for doc in ("4010", "4060") for account in ("7970000009", "7971000008", "8176200004")}
+    assert all(answer == {"row": None} for answer in decisions.values())
+
+
+def test_financial_refresh_sends_only_unrecorded_operator_decisions(tmp_path, monkeypatch):
+    import utils.ifdata_cache as package
+    import utils.ifdata_cache.financial_analysis_update as financial
+    path = tmp_path / "cosif_decisions.json"
+    path.write_text(json.dumps({"nova:4060:7970000009": {"row": None}, "nova:4060:8176200004": {"row": None}}), encoding="utf-8")
+    monkeypatch.setattr(r, "OPERATOR_DECISIONS", path)
+    class Cosif:
+        def cosif_decisions(self): return [{"id": "nova:4060:8176200004"}]
+    class Manager:
+        def __init__(self, root): pass
+        def get_cache(self, name): return Cosif()
+    monkeypatch.setattr(package, "CacheManager", Manager)
+    seen = {}
+    def update(root, **kwargs):
+        seen.update(kwargs)
+        return {"status": "needs_review", "period": "202609", "pending_review": ["x"]}, None
+    monkeypatch.setattr(financial, "update", update)
+    class Progress:
+        def update(self, *args): pass
+    with pytest.raises(r.NeedsReview):
+        r.refresh_sources(tmp_path, {"kind": "financeiro", "period": "2026-09"}, Progress())
+    assert seen["decisions"] == {"nova:4060:7970000009": {"row": None}}
+    assert seen["period"] == "202609"

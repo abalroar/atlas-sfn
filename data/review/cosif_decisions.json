@@ -1,0 +1,32 @@
+{
+  "nova:4060:7970000009": {
+    "row": null,
+    "reason": "Grupo 7.9.7 coberto na hierarquia de Participações nos Lucros, uma única vez.",
+    "reviewed_at": "2026-12-05"
+  },
+  "nova:4060:7971000008": {
+    "row": null,
+    "reason": "Grupo 7.9.7 coberto na hierarquia de Participações nos Lucros, uma única vez.",
+    "reviewed_at": "2026-12-05"
+  },
+  "nova:4060:8176200004": {
+    "row": null,
+    "reason": "Conta 8.1.7.62 coberta pelo totalizador 8.1.7 em Despesas Administrativas.",
+    "reviewed_at": "2026-12-05"
+  },
+  "nova:4010:7970000009": {
+    "row": null,
+    "reason": "Grupo 7.9.7 coberto na hierarquia de Participações nos Lucros, uma única vez.",
+    "reviewed_at": "2026-12-05"
+  },
+  "nova:4010:7971000008": {
+    "row": null,
+    "reason": "Grupo 7.9.7 coberto na hierarquia de Participações nos Lucros, uma única vez.",
+    "reviewed_at": "2026-12-05"
+  },
+  "nova:4010:8176200004": {
+    "row": null,
+    "reason": "Conta 8.1.7.62 coberta pelo totalizador 8.1.7 em Despesas Administrativas.",
+    "reviewed_at": "2026-12-05"
+  }
+}
