@@ -88,6 +88,14 @@ A landing abre como filme: o mapa ocupa a tela, o percurso começa sozinho ao ca
 - `08_poupanca.py`: poupança ESTBAN por agência somada em células de 0,4° × 0,25°, desenhada como linhas de relevo com altura proporcional à raiz do saldo.
 - `09_ifdata_regiao.py`: carteira de crédito por região (IF.data, relatório 9), exibida na ficha da instituição pelo código prudencial.
 
+### Ritmo do Pix
+
+O capítulo `?capitulo=ritmo-pix` aparece entre Pacaraima e Inadimplência. Cada linha compara a quantidade diária de Pix liquidados no SPI com a média diária do próprio mês. O sombreado destaca os valores acima da média. A [série nacional do Banco Central](https://www.bcb.gov.br/estatisticas/detalhamentoGrafico/graficospix/PixLiquidadosDiariosAtual) inclui pagamentos e devoluções. Ficam fora as operações liquidadas nos livros do participante.
+
+O Atlas conta os sábados para determinar o quinto dia útil. Exclui domingos, feriados nacionais e a Sexta-feira Santa. Se faltar expediente bancário nessa data, o ponto recua até o dia bancário anterior. A referência é nacional e desconsidera feriados locais. Em setembro de 2026, por exemplo, o dia 5 caiu no sábado e a marca ficou na sexta, dia 4. A coincidência com o pico mensal não identifica a origem das transações.
+
+O comando de download em `pipeline/00_download.sh` grava `PixLiquidadosAtual` em `raw/pix-diario.json`. Execute `python3 pipeline/10_pix_ritmo.py` na pasta do estudo e copie `data/pix-ritmo.json` para `../../web/public/data/territorio/`. O gerador usa o campo `Quantidade`, descarta meses com lacunas e seleciona os 13 meses completos mais recentes. Na posição de 24/12/2026, a série cobre novembro de 2025 a novembro de 2026. A referência ajustada coincidiu com o pico em 10 meses.
+
 ## Limites para publicação
 
 - O OpenFreeMap público serve bem a um estudo. Em produção, convém hospedar um PMTiles recortado para o Brasil no R2.

@@ -199,6 +199,10 @@
 .territory .chart-shape { stroke: #f6f5ef; stroke-width: .8; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .territory .chart-label { font: 600 13px 'Hanken Grotesk Variable', 'Hanken Grotesk', sans-serif; fill: var(--ink); paint-order: stroke; stroke: rgba(246,245,239,.92); stroke-width: 3.5px; stroke-linejoin: round; }
 .territory .chart-label tspan { font-weight: 400; }
+.territory .rhythm-dot { stroke: #f6f5ef; stroke-width: 1; }
+.territory .rhythm-area { fill: rgba(22,50,63,.16); stroke: none; }
+.territory .rhythm-key { fill: var(--ink); }
+@media (min-width: 761px) { .territory .caption .rhythm-source { grid-row: 1 / span 2; } }
 .territory .inst-detail .src { margin-top: 6px !important; }
 .territory .replay { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 12px; font-size: 13px; color: var(--muted); }
 .territory .replay ol { grid-column: 1 / -1; list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; }

@@ -63,6 +63,7 @@ const CHAPTERS = [
   { id: 'ultima-agencia', label: 'A última agência', ms: 24500 },
   { id: 'pix', label: 'Pix', ms: 12000 },
   { id: 'fronteira', label: 'Pacaraima', ms: 6500 },
+  { id: 'ritmo', label: 'Ritmo do Pix', ms: 14000 },
   { id: 'inad', label: 'Inadimplência', ms: 16000 },
   { id: 'renda', label: 'Por renda', ms: 20000 },
   { id: 'poupanca', label: 'Poupança', ms: 12000 },
@@ -74,7 +75,9 @@ const TOTAL = STARTS.at(-1) + CHAPTERS.at(-1).ms;
 const BRANCH = AT['ultima-agencia'];
 function initialTime() {
   const params = new URLSearchParams(location.search);
-  return params.get('capitulo') === 'ultima-agencia' ? STARTS[BRANCH] + CHAPTERS[BRANCH].ms * .10 : 0;
+  const chapter = params.get('capitulo');
+  if (chapter === 'ritmo-pix' || chapter === 'ritmo') return STARTS[AT.ritmo] + CHAPTERS[AT.ritmo].ms * RHYTHM_FROM;
+  return chapter === 'ultima-agencia' ? STARTS[BRANCH] + CHAPTERS[BRANCH].ms * .10 : 0;
 }
 const chapterAt = t => { const i = Math.max(0, STARTS.findLastIndex(s => s <= t)); return { i, p: clamp((t - STARTS[i]) / CHAPTERS[i].ms) }; };
 // Inadimplência em gráfico. Cada UF sai do mapa como ponto, vira o contorno do estado e se acomoda em eixos:
@@ -89,6 +92,10 @@ const monthPos = (p, last) => clamp((p - MONTHS_FROM) / (MONTHS_TO - MONTHS_FROM
 const MOVE = .58, WAVE = .14;
 const bandSlot = (p, n) => { const pos = clamp((p - .1) / .86) * n, j = Math.min(n - 1, Math.floor(pos)); return { j, raw: clamp((pos - j) / MOVE) }; };
 const bandPos = (p, n) => { const { j, raw } = bandSlot(p, n); return { j, u: easeInOut(raw) }; };
+// Ritmo do mês: as linhas entram da mais antiga (no alto) à mais recente, cada uma desenhada da esquerda para a direita.
+const RHYTHM_FROM = .2, RHYTHM_TO = .8, RHYTHM_PEAK = 1.25, RHYTHM_COLOR = WEB_CHART_COLORS[3];
+const rhythmPos = (p, n) => clamp((p - RHYTHM_FROM) / (RHYTHM_TO - RHYTHM_FROM)) * n;
+const svgEl = (tag, cls, parent) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); if (cls) e.setAttribute('class', cls); parent.appendChild(e); return e; };
 const catmull = (a, b, c, d, t) => .5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
 function chartState(S, id, p) {
   const last = S.months.length - 1;
@@ -130,6 +137,8 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
   const [branchScope, setBranchScope] = useState(null);
   const branchData = useLoad(() => territoryJSON('ultima-agencia.json'), setBranchError);
   const history = useMemo(() => places && branchData ? branchHistory(branchData, places) : null, [places, branchData]);
+  const [rhythmError, setRhythmError] = useState('');
+  const rhythm = useLoad(() => territoryJSON('pix-ritmo.json'), setRhythmError);
   const [details, setDetails] = useState(null), [menu, setMenu] = useState(false);
   const detailsRequested = useRef(false);
   const loadDetails = useCallback(() => { if (detailsRequested.current) return; detailsRequested.current = true; territoryJSON('details.json').then(setDetails).catch(() => { detailsRequested.current = false; }); }, []);
@@ -201,6 +210,14 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
     return { shapes, months, byBand, yMonths, yBand, seq: [-1, ...list, -1], lon0, lon1, wave: shapes.map(sh => sh ? (sh.center[0] - lon0) / (lon1 - lon0) : 0),
       nationalMonths: ds.months.map((_, m) => rate(cube.get(m, -1, -1))), nationalBand: new Map([-1, ...list].map(b => [b, rate(cube.get(last, b, -1))])) };
   }, [cube, states, stateShapes]);
+  // Ritmo do mês: cada dia sobre a média do seu mês, para que meses de volumes diferentes tenham a mesma escala.
+  const rhythmRef = useRef(null), rhythmSvg = useRef(null), rhythmDom = useRef(null);
+  rhythmRef.current = useMemo(() => {
+    if (!rhythm) return null;
+    const rows = rhythm.months.map(mo => { const mean = mo.days.reduce((a, v) => a + v, 0) / mo.days.length; return { ...mo, ratio: mo.days.map(v => v / mean) }; });
+    const all = rows.flatMap(r => r.ratio);
+    return { rows, max: Math.max(...all), min: Math.min(...all) };
+  }, [rhythm]);
   const ruralPoints = useMemo(() => places && rural ? places.filter(pl => rural.municipalities[pl.ibge] && pl.lon != null).map(pl => ({ type: 'Feature', id: +pl.ibge, geometry: { type: 'Point', coordinates: pl.visit || [pl.lon, pl.lat] }, properties: {} })) : null, [places, rural]);
   // Relevo da poupança. As células do ESTBAN (0,4° × 0,25°) são somadas em faixas de 0,8° de latitude; ao longo de cada
   // faixa, o saldo é suavizado por um núcleo gaussiano de 0,25° (cerca de 28 km), para que cada pico tenha encosta.
@@ -372,19 +389,21 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
   function cameraAt(i, p) {
     const C = cams.current, w = map.current.getCanvas().clientWidth;
     const legs = { abertura: [C.sea, C.brasil, 0, 1], rede: [C.brasil, C.perto, 0, 1], 'ultima-agencia': [C.perto, C.branch, 0, .08], pix: [C.branch, C.brasil, 0, .15], fronteira: [C.brasil, C.fronteira, 0, .55],
-      inad: [C.fronteira, C.brasil, 0, .3], renda: [C.brasil, C.brasil, 0, 1], poupanca: [C.brasil, C.brasil, 0, 1], rural: [C.brasil, C.campo, 0, .4] }[CHAPTERS[i].id];
+      ritmo: [C.fronteira, C.brasil, 0, .3], inad: [C.brasil, C.brasil, 0, 1], renda: [C.brasil, C.brasil, 0, 1], poupanca: [C.brasil, C.brasil, 0, 1], rural: [C.brasil, C.campo, 0, .4] }[CHAPTERS[i].id];
     const u = smooth(clamp((p - legs[2]) / (legs[3] - legs[2])));
     return fromView(interpolateZoom(toView(legs[0], w), toView(legs[1], w))(u), w);
   }
   // Opacidade das camadas por capítulo, com as passagens no início de cada um.
   function lookAt(i, p) {
     const fadeIn = (a = .12) => clamp(p / a);
-    const L = { chart: 0, veil: 0, uf: 0, pts: 0, pix: 0, rural: 0, ridge: 0 }, id = CHAPTERS[i].id;
+    const L = { chart: 0, veil: 0, uf: 0, pts: 0, pix: 0, rural: 0, ridge: 0, rhythm: 0 }, id = CHAPTERS[i].id;
     if (id === 'rede') L.pts = 1;
     if (i === BRANCH) { L.pts = 1 - fadeIn(.05); L.branch = fadeIn(.07); }
     if (id === 'pix') { L.branch = 1 - fadeIn(.09); L.pix = fadeIn(.15) * .85; }
     if (id === 'fronteira') { L.pix = .85; L.pts = clamp((p - .55) / .2) * .8; }
-    if (id === 'inad') { L.pix = .85 * (1 - fadeIn(.2)); L.pts = .8 * (1 - fadeIn(.2)); L.uf = .6 * clamp((p - .06) / .1); L.chart = clamp((p - .16) / .03); L.veil = VEIL * smooth(clamp((p - .22) / .16)); }
+    // O ritmo cobre o mapa com a folha de papel e a devolve no fim, para a inadimplência partir do território.
+    if (id === 'ritmo') { const out = 1 - smooth(clamp((p - .92) / .08)); L.pix = .85 * (1 - fadeIn(.2)); L.pts = .8 * (1 - fadeIn(.2)); L.veil = VEIL * smooth(clamp((p - .08) / .12)) * out; L.rhythm = clamp((p - .17) / .04) * (1 - clamp((p - .9) / .06)); }
+    if (id === 'inad') { L.uf = .6 * clamp((p - .06) / .1); L.chart = clamp((p - .16) / .03); L.veil = VEIL * smooth(clamp((p - .22) / .16)); }
     if (id === 'renda') { L.uf = .6; L.chart = 1; L.veil = VEIL; }
     if (id === 'poupanca') { L.uf = .6 * (1 - fadeIn(.15)); L.chart = 1 - clamp((p - .12) / .05); L.veil = VEIL * (1 - smooth(clamp(p / .15))); L.ridge = clamp((p - .3) / .1); }
     if (id === 'rural') { L.ridge = 1 - fadeIn(.1); L.rural = clamp((p - .08) / .1); }
@@ -394,8 +413,9 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
     const m = map.current; if (!m?.getLayer('pts-exact')) return;
     const pts = instRef.current != null ? .12 : L.pts;
     const branch = L.branch ?? 0;
-    const key = [L.chart, L.veil, L.uf, pts, L.pix, L.rural, L.ridge, branch].map(v => v.toFixed(3)).join(); if (key === lastData.current.look) return; lastData.current.look = key;
+    const key = [L.chart, L.veil, L.uf, pts, L.pix, L.rural, L.ridge, L.rhythm, branch].map(v => v.toFixed(3)).join(); if (key === lastData.current.look) return; lastData.current.look = key;
     if (chart.current) { chart.current.style.opacity = L.chart; chart.current.style.visibility = L.chart > .01 ? 'visible' : 'hidden'; }
+    if (rhythmSvg.current) { rhythmSvg.current.style.opacity = L.rhythm; rhythmSvg.current.style.visibility = L.rhythm > .01 ? 'visible' : 'hidden'; }
     if (veil.current) veil.current.style.opacity = L.veil;
     if (ridges.current) { ridges.current.style.opacity = L.ridge; ridges.current.style.visibility = L.ridge > .01 ? 'visible' : 'hidden'; }
     m.setPaintProperty('uf-fill', 'fill-opacity', L.uf);
@@ -412,10 +432,10 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
       m.setPaintProperty('branch-lost', 'circle-stroke-opacity', branch);
     }
   }
-  const EXPLORE = { chart: 0, veil: 0, uf: 0, pts: 1, pix: 0, rural: 0, ridge: 0 };
+  const EXPLORE = { chart: 0, veil: 0, uf: 0, pts: 1, pix: 0, rural: 0, ridge: 0, rhythm: 0 };
   // Sob a folha de papel, antes de o mapa aparecer, todas as camadas do filme desenham uma vez. A placa de vídeo
   // prepara os programas de desenho ali, e não no meio do filme ou da passagem para a exploração.
-  const WARM = { chart: 0, veil: 0, uf: .6, pts: 1, pix: .85, rural: 1, ridge: 0 };
+  const WARM = { chart: 0, veil: 0, uf: .6, pts: 1, pix: .85, rural: 1, ridge: 0, rhythm: 0 };
 
   // Relevo da poupança: linhas desenhadas sobre o mapa, projetadas a cada quadro do capítulo.
   function drawRidges(grow) {
@@ -508,6 +528,55 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
     return chartDom.current = { S, svg, axis, items, labels: [el('text', 'chart-label', top), el('text', 'chart-label', top)] };
   }
 
+  // Ritmo do mês: uma linha por mês, no traço do relevo da poupança. O eixo x é o dia do mês; a linha de base de cada
+  // mês é a sua média diária, e o traço sobe ou desce conforme o dia fica acima ou abaixo dela. A área acima da média
+  // é preenchida; o ponto marca o 5º dia útil ajustado ao expediente bancário. O maior pico ocupa RHYTHM_PEAK linhas.
+  function drawRhythm(p) {
+    const svg = rhythmSvg.current, m = map.current, R = rhythmRef.current; if (!svg || !m || !R) return;
+    const W = m.getCanvas().clientWidth, Hs = m.getCanvas().clientHeight, narrow = W < 760, n = R.rows.length, fx = v => v.toFixed(1);
+    const F = { l: narrow ? 66 : 150, r: W - (narrow ? 18 : 110), t: narrow ? 62 : 58, b: Hs - (narrow ? 38 : 50) };
+    const up = R.max - 1, down = 1 - R.min, pitch = (F.b - F.t) / (n - 1 + RHYTHM_PEAK * (1 + down / up)), scale = RHYTHM_PEAK * pitch / up, x = d => F.l + (d - 1) / 30 * (F.r - F.l);
+    const N = rhythmNodes(svg, R), size = W + 'x' + Hs;
+    const resized = N.axis.dataset.size !== size;
+    if (resized) {
+      N.axis.dataset.size = size;
+      N.axis.innerHTML = [1, 5, 10, 15, 20, 25, 31].map(d => `<text x="${fx(x(d))}" y="${fx(F.b + 20)}" text-anchor="middle" class="chart-tick">${d === 1 ? 'dia 1' : d}</text>`).join('')
+        + `<text x="${fx(F.l)}" y="${fx(F.t - 22)}" class="chart-legend"><tspan fill="${RHYTHM_COLOR}">●</tspan><tspan dx="7" class="rhythm-key">5º dia útil ajustado</tspan></text>`;
+    }
+    const pos = rhythmPos(p, n);
+    R.rows.forEach((row, k) => {
+      const it = N.items[k], u = clamp(pos - k), base = F.t + up * scale + k * pitch, y = v => base - scale * (v - 1);
+      if (!resized && it.progress === u) return;
+      it.progress = u;
+      it.g.style.display = u > 0 ? '' : 'none'; if (u <= 0) return;
+      const reach = 1 + u * (row.ratio.length - 1), whole = Math.floor(reach), pts = row.ratio.slice(0, whole).map((v, j) => [j + 1, v]);
+      if (whole < row.ratio.length) pts.push([reach, lerp(row.ratio[whole - 1], row.ratio[whole], reach - whole)]);
+      // Traço do mês e área acima da média, cortada onde o traço cruza a linha de base.
+      let d = '', area = 'M' + fx(F.l) + ' ' + fx(base);
+      pts.forEach(([day, v], j) => {
+        d += (j ? 'L' : 'M') + fx(x(day)) + ' ' + fx(y(v));
+        if (j) { const [day0, v0] = pts[j - 1]; if ((v0 - 1) * (v - 1) < 0) area += 'L' + fx(x(lerp(day0, day, (1 - v0) / (v - v0)))) + ' ' + fx(base); }
+        area += 'L' + fx(x(day)) + ' ' + fx(y(Math.max(v, 1)));
+      });
+      set(it.line, 'd', d); set(it.fill, 'd', `${area}L${fx(x(reach))} ${fx(base)}Z`);
+      set(it.mean, 'x1', fx(F.l)); set(it.mean, 'x2', fx(x(reach))); set(it.mean, 'y1', fx(base)); set(it.mean, 'y2', fx(base));
+      set(it.label, 'x', fx(F.l - 12)); set(it.label, 'y', fx(base + 4));
+      const on = reach >= row.payday; it.dot.style.display = on ? '' : 'none';
+      if (on) { set(it.dot, 'cx', fx(x(row.payday))); set(it.dot, 'cy', fx(y(row.ratio[row.payday - 1]))); }
+    });
+  }
+  function rhythmNodes(svg, R) {
+    if (rhythmDom.current?.R === R && rhythmDom.current.svg === svg) return rhythmDom.current;
+    svg.textContent = '';
+    const axis = svgEl('g', '', svg);
+    const items = R.rows.map(row => {
+      const g = svgEl('g', '', svg), mean = svgEl('line', 'chart-grid', g), fill = svgEl('path', 'rhythm-area', g), line = svgEl('path', 'ridge-line', g), dot = svgEl('circle', 'rhythm-dot', g), label = svgEl('text', 'chart-tick', g);
+      dot.setAttribute('r', '3.4'); dot.style.fill = RHYTHM_COLOR; label.setAttribute('text-anchor', 'end'); label.textContent = ym(row.ym);
+      return { g, mean, fill, line, dot, label };
+    });
+    return rhythmDom.current = { R, svg, axis, items };
+  }
+
   // Relógio do filme: câmera em todo quadro; a interface se atualiza a ~15 quadros por segundo.
   useEffect(() => {
     if (!ready) return;
@@ -533,6 +602,7 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
         const L = revealedRef.current ? lookAt(i, p) : WARM; applyLook(L);
         if (L.ridge > .01) drawRidges(id === 'poupanca' ? smooth(clamp((p - .3) / .5)) : 1);
         if (L.chart > .01) drawChart(id, p, dt);
+        if (L.rhythm > .01) drawRhythm(p);
         if (now - lastUi.current > 66) { lastUi.current = now; setT(c.t); }
       }
       raf.current = requestAnimationFrame(tick);
@@ -561,6 +631,7 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
     setInfo(false);
     const c = clock.current; c.t = STARTS[i] + 1; c.last = 0; c.playing = true; setPlaying(true);
     if (i === BRANCH) c.t += CHAPTERS[i].ms * .09;
+    if (i === AT.ritmo) c.t += CHAPTERS[i].ms * RHYTHM_FROM;
     if (modeRef.current !== 'film') { modeRef.current = 'film'; setMode('film'); lastData.current.cam = null; map.current?.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); requestAnimationFrame(computeCameras); }
     setManualSegment(null); clearInst(); clearPoint(); lastData.current.look = null; setT(c.t);
   }
@@ -677,6 +748,9 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
   const pixPct = v => v == null ? 'N/D' : nf(v / 10, 1).replace(',0', '') + '%';
   const muniPix = muni ? pix.municipalities[muni.ibge] : null;
   const rk = Math.round(ruralMonth);
+  const rhythmNow = chapter === AT.ritmo && rhythm
+    ? rhythm.months[Math.min(rhythm.months.length - 1, Math.floor(rhythmPos(p, rhythm.months.length)))]
+    : null;
   const chartNow = mode === 'film' && (chapter === AT.inad || chapter === AT.renda) && chartRef.current ? chartState(chartRef.current, CHAPTERS[chapter].id, p) : null;
   const networkNames = [...NETWORK_ORDER.map(k => meta.institutions.find(x => x.cnpjBase === k)), { name: 'Cooperativas', color: KIND_COLOR.cooperativa }, { name: 'Demais instituições', color: KIND_COLOR.agencia }];
   const regionLine = x => { const r = x?.analysisCode && regions.institutions[x.analysisCode]; if (!r || !r['Total Geral']) return null; return REGIONS.map(([k, label]) => [label, (r[k] || 0) / r['Total Geral']]).filter(([, v]) => v >= .005).sort((a, b) => b[1] - a[1]).map(([label, v]) => `${label} ${nf(v * 100, 0)}%`).join(' · '); };
@@ -696,6 +770,10 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
       <p className="src">Pessoas físicas pagadoras sobre a população, por município. BCB, dados abertos; IBGE, estimativa 2025.</p></>,
     <><h2>{top ? top.name : 'Fronteira'}</h2><p className="note">{pix.facts.highest.ibge === '1400456' ? 'Na fronteira com a Venezuela, ' : ''}{nf(pix.facts.highest.payers)} pessoas pagaram com Pix em {ym(pix.months[pixLast])}. A população estimada é de {nf(pix.facts.highest.population)}.</p>
       <p className="src">O BCB não publica como atribui o município ao pagador.</p></>,
+    rhythmNow ? <><h2>Ritmo do Pix</h2>
+      <div className="atlas-reading"><strong>{nf(rhythmNow.days[rhythmNow.payday - 1] / 1e6, 0)} mi</strong><span>de Pix liquidados no SPI em {rhythmNow.payday}/{ym(rhythmNow.ym)}</span></div>
+      <p className="src rhythm-source">O sombreado indica dias acima da média do mês. Se o 5º dia útil cai no sábado, marcamos o dia bancário anterior. O pico coincidiu com a marca em {rhythm.facts.paydayIsPeak} dos {rhythm.facts.months} meses. BCB.</p></> :
+      <><h2>Ritmo do Pix</h2><p className="src">{rhythmError || 'Carregando a série diária do Pix…'}</p></>,
     <><h2>Inadimplência</h2><div className="atlas-reading"><strong>{percent(chartNow?.national)}</strong><span>{siteMonth(ds.months[inadMonth])}</span></div>
       <p className="src">{person === 'PF' ? 'Pessoas físicas' : 'Pessoas jurídicas'}, por UF do tomador. Cada contorno fica na longitude do centro da sua UF e na altura da sua taxa; cor pela região. BCB, SCR.data.</p></>,
     <><h2>{person === 'PF' ? 'Por renda' : 'Por porte'}</h2><div className="atlas-reading"><strong>{percent(chartNow?.national)}</strong><span>{scope}</span></div>
@@ -758,6 +836,7 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
         <svg className="ridges" ref={ridges} aria-hidden="true" />
         <div className="veil" ref={veil} />
         <svg className="chart" ref={chart} aria-hidden="true" />
+        <svg className="chart rhythm" ref={rhythmSvg} aria-hidden="true" />
         {branchScene && history && revealed && <LastBranch history={history} index={branchYear} shapes={stateShapes} map={map.current} playing={playing} onPause={pauseBranch} onScope={setBranchScope} />}
         {mode === 'film' && !revealed && <p className="film-loading" role="status"><span className="film-loading-bar" aria-hidden="true" />Carregando o relevo…</p>}
         {mode === 'film' && caption[chapter] && <div className="caption" aria-live="off">{caption[chapter]}</div>}
