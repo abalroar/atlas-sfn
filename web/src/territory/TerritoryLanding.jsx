@@ -216,7 +216,15 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
     if (!rhythm) return null;
     const rows = rhythm.months.map(mo => { const mean = mo.days.reduce((a, v) => a + v, 0) / mo.days.length; return { ...mo, ratio: mo.days.map(v => v / mean) }; });
     const all = rows.flatMap(r => r.ratio);
-    return { rows, max: Math.max(...all), min: Math.min(...all) };
+    const up = Math.max(...all) - 1, down = 1 - Math.min(...all);
+    // Como o traço é linear entre dias, a menor distância entre duas linhas ocorre num dos dias em comum.
+    // Reservamos ao menos 20% do espaçamento entre meses até no ponto em que as linhas mais se aproximam.
+    const rise = Math.max(0, ...rows.slice(1).flatMap(({ ratio }, i) => {
+      const previous = rows[i].ratio;
+      return ratio.slice(0, previous.length).map((v, j) => v - previous[j]);
+    }));
+    const amplitude = up > 0 ? Math.min(RHYTHM_PEAK / up, .8 / rise) : 0;
+    return { rows, up, down, amplitude };
   }, [rhythm]);
   const ruralPoints = useMemo(() => places && rural ? places.filter(pl => rural.municipalities[pl.ibge] && pl.lon != null).map(pl => ({ type: 'Feature', id: +pl.ibge, geometry: { type: 'Point', coordinates: pl.visit || [pl.lon, pl.lat] }, properties: {} })) : null, [places, rural]);
   // Relevo da poupança. As células do ESTBAN (0,4° × 0,25°) são somadas em faixas de 0,8° de latitude; ao longo de cada
@@ -530,12 +538,14 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
 
   // Ritmo do mês: uma linha por mês, no traço do relevo da poupança. O eixo x é o dia do mês; a linha de base de cada
   // mês é a sua média diária, e o traço sobe ou desce conforme o dia fica acima ou abaixo dela. A área acima da média
-  // é preenchida; o ponto marca o 5º dia útil ajustado ao expediente bancário. O maior pico ocupa RHYTHM_PEAK linhas.
+  // é preenchida; o ponto marca o 5º dia útil ajustado ao expediente bancário. O maior pico ocupa até RHYTHM_PEAK linhas.
   function drawRhythm(p) {
     const svg = rhythmSvg.current, m = map.current, R = rhythmRef.current; if (!svg || !m || !R) return;
     const W = m.getCanvas().clientWidth, Hs = m.getCanvas().clientHeight, narrow = W < 760, n = R.rows.length, fx = v => v.toFixed(1);
     const F = { l: narrow ? 66 : 150, r: W - (narrow ? 18 : 110), t: narrow ? 62 : 58, b: Hs - (narrow ? 38 : 50) };
-    const up = R.max - 1, down = 1 - R.min, pitch = (F.b - F.t) / (n - 1 + RHYTHM_PEAK * (1 + down / up)), scale = RHYTHM_PEAK * pitch / up, x = d => F.l + (d - 1) / 30 * (F.r - F.l);
+    const { up, down, amplitude } = R;
+    const pitch = (F.b - F.t) / (n - 1 + amplitude * (up + down)), scale = amplitude * pitch;
+    const x = d => F.l + (d - 1) / 30 * (F.r - F.l);
     const N = rhythmNodes(svg, R), size = W + 'x' + Hs;
     const resized = N.axis.dataset.size !== size;
     if (resized) {
