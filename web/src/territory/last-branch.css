@@ -1,0 +1,145 @@
+/* A última agência usa a mesma área útil do mapa. O papel encobre o lado
+   reservado pela câmera e deixa o restante do território interativo. */
+.territory .branch-scene {
+  position: absolute; inset: 0 0 var(--band); z-index: 3; pointer-events: none;
+  font-size: 13px; line-height: 1.35; font-variant-numeric: tabular-nums;
+}
+.branch-scene .branch-paper {
+  position: absolute; inset: 0 0 0 auto; width: var(--strip); background: var(--paper);
+  pointer-events: auto; container-type: size;
+}
+.branch-paper::before {
+  content: ''; pointer-events: none; position: absolute; inset: 0 100% 0 auto; width: min(48px, 4vw);
+  background: linear-gradient(to right, transparent, var(--paper));
+}
+.branch-scene.stacked .branch-paper { inset: auto 0 0; width: 100%; height: var(--strip); }
+.branch-scene.stacked .branch-paper::before {
+  inset: auto 0 100%; width: 100%; height: 14px; background: linear-gradient(transparent, var(--paper));
+}
+.branch-summary, .branch-cities {
+  display: flex; flex-direction: column; gap: clamp(8px, 3cqh, 22px);
+  width: 100%; max-width: 700px; height: 100%; max-height: 590px; margin: auto;
+  padding: clamp(10px, 8cqh, 58px) 6cqw; position: absolute; inset: 0;
+}
+.branch-row, .branch-key, .branch-fields, .branch-total { display: flex; align-items: center; gap: 10px; }
+.branch-row, .branch-fields { justify-content: space-between; }
+.branch-total { align-items: baseline; font-size: clamp(14px, 3.5cqw, 19px); letter-spacing: -.015em; }
+.branch-total strong { font-size: clamp(32px, 10cqw, 68px); font-weight: 550; line-height: 1; letter-spacing: -.045em; }
+.branch-link { text-decoration: underline; text-decoration-color: #829da9; text-underline-offset: 4px; font-size: 13px; flex-shrink: 0; padding: 5px 0; }
+.branch-key { flex-wrap: wrap; gap: 3px 16px; color: var(--muted); }
+.branch-key b, .branch-detail b, .branch-note b { color: var(--ink); font-weight: 650; }
+.branch-key i, .branch-note i, .branch-list i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+.branch-key span { white-space: nowrap; }
+.branch-detail { color: var(--muted); max-width: 56ch; line-height: 1.45; }
+.branch-bars {
+  --columns: 10; flex: 1; position: relative; min-height: 0;
+  margin: 58px 0 26px; border-bottom: 1px solid #afc0bf;
+}
+.branch-bar {
+  width: calc(100% / var(--columns)); position: absolute; top: -54px; bottom: -25px;
+  left: calc(100% * var(--rank) / var(--columns)); transition: left 420ms ease-in-out;
+  font-size: 12px; color: var(--ink); display: flex; justify-content: center; align-items: flex-end;
+  padding: 54px 0 25px;
+}
+.branch-bar:disabled { cursor: default; opacity: 1; }
+.branch-height { width: clamp(7px, 2.3cqw, 15px); display: flex; flex-direction: column; position: relative; transition: height 430ms ease; }
+.branch-height > span:not(.branch-head) { transition: height 420ms ease; }
+.branch-head { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: 4px; }
+.branch-head b { font-size: 13px; font-weight: 600; }
+.branch-head svg { display: block; width: clamp(22px, 6.3cqw, 32px); aspect-ratio: 1; margin: 2px auto 0; fill: currentColor; }
+.branch-uf { position: absolute; bottom: 2px; color: var(--muted); font-weight: 550; }
+.branch-bar:not(:disabled):is(:focus-visible,:hover) .branch-uf { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.branch-bar:not(:disabled):is(:focus-visible,:hover) .branch-head { color: #a64133; }
+.branch-cities { gap: 10px; }
+.branch-fields input, .branch-fields select { background: transparent; padding: 6px 0; border: 0; border-bottom: 1px solid #829da9; border-radius: 0; min-width: 0; }
+.branch-fields input { flex: 1; }
+.branch-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 3px; }
+.branch-list p { margin: 5px 0 10px; }
+.branch-city, .branch-list-head { width: 100%; display: grid; grid-template-columns: 1fr 52px 64px; text-align: right; align-items: center; gap: 4px; }
+.branch-city { padding: 9px 0; border-bottom: 1px solid var(--line); }
+.branch-city small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; text-align: left; padding-left: 13px; }
+.branch-city:hover, .branch-city[aria-pressed="true"] { background: #e0e8e3; }
+.branch-city span:first-child, .branch-list-head span:first-child { text-align: left; }
+.branch-list-head { color: var(--muted); font-size: 12px; padding: 0 3px; }
+.branch-ring { height: 19px; width: 19px; border-radius: 50%; border: 2px solid #16323f; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+.territory .branch-caption { grid-column: 1 / -1; display: flex; gap: 56px; align-items: center; }
+.territory .branch-title { flex: 0 0 clamp(235px, 21vw, 300px); }
+.territory .branch-time { display: flex; align-items: center; gap: 14px; margin-top: 5px; font-weight: 550; font-size: 16px; }
+.branch-time time { min-width: 74px; }
+.branch-time input { width: 100%; min-width: 60px; margin: 0; height: 24px; accent-color: var(--ink); pointer-events: auto; cursor: ew-resize; }
+.branch-time input:focus-visible { outline: 1px solid var(--muted); outline-offset: 1px; }
+.territory .branch-note { max-width: 60ch; }
+.territory .branch-note b { white-space: nowrap; }
+.territory .branch-note .src { margin-top: 4px !important; }
+@container (width < 490px) {
+  .branch-bars { --columns: 8; }
+  .branch-bar:nth-child(n+9) { display: none; }
+  .branch-summary, .branch-cities { padding-inline: 4cqw; }
+  .branch-total { flex-direction: column; gap: 1px; }
+}
+@container (width < 365px) {
+  .branch-bars { --columns: 6; }
+  .branch-bar:nth-child(n+7) { display: none; }
+  .branch-summary, .branch-cities { padding-inline: 2cqw; }
+}
+@container (height < 360px) {
+  .branch-summary, .branch-cities { padding-block: 10px; gap: 5px; }
+  .branch-total strong { font-size: 30px; }
+  .branch-bars { margin: 43px 0 20px; }
+  .branch-bar { top: -40px; bottom: -20px; padding: 40px 0 20px; }
+  .branch-head svg { width: 20px; margin-top: 0; }
+  .branch-detail { display: none; }
+  .branch-key, .branch-head b, .branch-link { font-size: 12px; }
+}
+@container (height >= 240px) and (height < 360px) and (width >= 340px) {
+  .branch-detail { display: block; font-size: 12px; line-height: 1.3; }
+}
+@container (height < 270px) {
+  .branch-summary, .branch-cities { padding-block: 4px; gap: 2px; }
+  .branch-total { flex-direction: row; font-size: 12px; align-items: baseline; gap: 5px; }
+  .branch-total strong { font-size: 21px; }
+  .branch-key { gap: 1px 12px; }
+}
+@container (height < 180px) {
+  .branch-bars { margin: 35px 0 18px; }
+  .branch-bar { top: -35px; bottom: -18px; padding: 35px 0 18px; }
+  .branch-head svg { width: 17px; }
+  .branch-head { padding-bottom: 1px; }
+  .branch-row { gap: 4px; }
+  .branch-link { padding-block: 2px; }
+  .branch-city { padding-block: 4px; }
+}
+@container (width < 330px) and (height < 270px) {
+  .branch-key { font-size: 11px; gap: 0 6px; letter-spacing: -.02em; }
+  .branch-noun { display: none; }
+}
+@media (min-width: 761px) and (max-width: 900px) {
+  .territory .film-bar { left: 8px; right: 8px; gap: 10px; }
+  .territory .branch-caption { gap: 24px; }
+}
+@media (max-width: 760px) {
+  .territory.in-branch { --band: 197px; }
+  .territory .film-bar ol button { padding: 14px 0; }
+  .territory .branch-caption { flex-direction: column; align-items: stretch; gap: 3px; }
+  .territory .branch-title { flex: none; }
+  .territory .branch-time { margin-top: 1px; }
+  .territory .branch-note p { font-size: 13px; line-height: 1.3; }
+  .territory .branch-note .src { font-size: 11.5px !important; line-height: 1.3 !important; }
+  .territory .branch-fields input { font-size: 16px; }
+}
+@media (max-height: 490px) and (orientation: landscape) {
+  .territory.in-branch { --band: 128px; }
+  .territory.in-branch .atlas-site-header { min-height: 46px; }
+  .territory.in-branch .caption { inset: auto 8px 46px; height: 74px; }
+  .territory .branch-caption { flex-direction: row; gap: 16px; align-items: center; }
+  .territory .branch-title { flex: 0 0 31%; }
+  .territory .branch-note p { font-size: 12px; line-height: 1.3; }
+  .territory.in-branch .film-bar { bottom: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .branch-paper { animation: branch-reveal 600ms ease-out both; }
+  @keyframes branch-reveal { from { opacity: 0; } to { opacity: 1; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .branch-bar, .branch-height, .branch-height > span:not(.branch-head) { transition: none; }
+}

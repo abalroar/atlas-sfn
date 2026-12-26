@@ -78,6 +78,8 @@ Abra `http://127.0.0.1:8779/`. São 764 coordenadas de agências BB, uma amostra
 
 A landing publicada é a composição territorial (`web/src/territory/`), com dados em `web/public/data/territorio/`; a landing anterior de crédito e agências continua em `?view=credito`. `experiments/atlas-explorer/` reúne as 35.862 agências e postos do cadastro BCB, geocodificados pelo CNEFE 2022, com saldos ESTBAN por agência, Pix por município e a câmera conduzida pela rolagem. Veja `experiments/atlas-explorer/EXPERIMENT.md`.
 
+O capítulo [A última agência](web/tools/LAST_BRANCH.md) abre em `?capitulo=ultima-agencia`. O mapa acompanha os municípios que tinham agência em dezembro de 2013 e identifica a presença de postos cooperativos a partir do corte de 2016.
+
 ## Organização
 
 | Pasta | Conteúdo |
