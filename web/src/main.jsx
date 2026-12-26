@@ -64,6 +64,7 @@ function App(){
   function navigate(destination){
     const next=PAGES.has(destination)?destination:'overview';setPage(next);setError('');
     const url=new URL(location.href);url.searchParams.set('view',next);
+    if(next!=='overview')url.searchParams.delete('capitulo');
     if(next==='institutions'&&bankId)url.searchParams.set('bank',bankId);
     else for(const key of ['bank','panel','period','history','statement','periods'])url.searchParams.delete(key);
     history.pushState({},'',url);globalThis.scrollTo({top:0});
@@ -71,7 +72,7 @@ function App(){
   function openInstitution(bank){
     setBankId(bank.id);setPage('institutions');setError('');
     const url=new URL(location.href);url.searchParams.set('view','institutions');url.searchParams.set('bank',bank.id);
-    for(const key of ['panel','period','history','statement','periods'])url.searchParams.delete(key);
+    for(const key of ['capitulo','panel','period','history','statement','periods'])url.searchParams.delete(key);
     history.pushState({},'',url);globalThis.scrollTo({top:0});
   }
   const selectStatementInstitution=useCallback((bank,entity,periods)=>{

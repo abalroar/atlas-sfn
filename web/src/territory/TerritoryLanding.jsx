@@ -14,6 +14,8 @@ import { APP_NAVIGATION } from '../AppShell.jsx';
 import Wordmark from '../Wordmark.jsx';
 import { baseStyle, liteStyle, softwareRenderer, needsLite, LITE_SAMPLE, RELIEF_LAYERS, PIX_STOPS } from './map-style.js';
 import { toView, fromView, interpolateZoom, clamp, smooth, lerp } from './flight.js';
+import { addBranchLayers, branchHistory, branchIndex, branchLayout, branchProgress, paintBranchFrame } from './last-branch.js';
+import { LastBranch, BranchCaption } from './LastBranch.jsx';
 
 const ANALYSIS = BASE + '?view=institutions&bank=';
 // Arquivos do território ficam na publicação estática; não fazem parte das revisões compartilhadas.
@@ -58,6 +60,7 @@ const ym = v => siteMonth(String(v).replace(/(\d{4})(\d{2})/, '$1-$2'));
 const CHAPTERS = [
   { id: 'abertura', label: 'Brasil', ms: 6000 },
   { id: 'rede', label: 'Agências', ms: 13000 },
+  { id: 'ultima-agencia', label: 'A última agência', ms: 24500 },
   { id: 'pix', label: 'Pix', ms: 12000 },
   { id: 'fronteira', label: 'Pacaraima', ms: 6500 },
   { id: 'inad', label: 'Inadimplência', ms: 16000 },
@@ -68,6 +71,11 @@ const CHAPTERS = [
 const AT = Object.fromEntries(CHAPTERS.map((c, i) => [c.id, i]));
 const STARTS = CHAPTERS.reduce((a, c, i) => (a.push(i ? a[i - 1] + CHAPTERS[i - 1].ms : 0), a), []);
 const TOTAL = STARTS.at(-1) + CHAPTERS.at(-1).ms;
+const BRANCH = AT['ultima-agencia'];
+function initialTime() {
+  const params = new URLSearchParams(location.search);
+  return params.get('capitulo') === 'ultima-agencia' ? STARTS[BRANCH] + CHAPTERS[BRANCH].ms * .10 : 0;
+}
 const chapterAt = t => { const i = Math.max(0, STARTS.findLastIndex(s => s <= t)); return { i, p: clamp((t - STARTS[i]) / CHAPTERS[i].ms) }; };
 // Inadimplência em gráfico. Cada UF sai do mapa como ponto, vira o contorno do estado e se acomoda em eixos:
 // x pela longitude do centro da UF (oeste à esquerda), y pela taxa, com base em zero. Cor pela região.
@@ -118,6 +126,9 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
   const pf = useLoad(() => loadAtlasAsset('atlas-pf.json').then(r => r.source), setFailure), pj = useLoad(() => loadAtlasAsset('atlas-pj.json').then(r => r.source), setFailure);
   const pix = useLoad(() => territoryJSON('pix-adocao.json'), setFailure), rural = useLoad(() => territoryJSON('rural-2025.json'), setFailure);
   const savings = useLoad(() => territoryJSON('poupanca-grid.json'), setFailure), regions = useLoad(() => territoryJSON('ifdata-regiao.json'), setFailure);
+  const [branchError, setBranchError] = useState('');
+  const branchData = useLoad(() => territoryJSON('ultima-agencia.json'), setBranchError);
+  const history = useMemo(() => places && branchData ? branchHistory(branchData, places) : null, [places, branchData]);
   const [details, setDetails] = useState(null), [menu, setMenu] = useState(false);
   const detailsRequested = useRef(false);
   const loadDetails = useCallback(() => { if (detailsRequested.current) return; detailsRequested.current = true; territoryJSON('details.json').then(setDetails).catch(() => { detailsRequested.current = false; }); }, []);
@@ -130,8 +141,9 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
 
   const host = useRef(null), column = useRef(null), chart = useRef(null), veil = useRef(null), ridges = useRef(null), map = useRef(null), cams = useRef(null), raf = useRef(0), anim = useRef(null);
   const [lite, setLite] = useState(startsLite), liteRef = useRef(lite), revealedRef = useRef(false), frames = useRef({ skip: 30, list: [] });
-  const clock = useRef({ t: 0, playing: false, last: 0 }), lastData = useRef({}), lastUi = useRef(0), modeRef = useRef('film');
-  const [ready, setReady] = useState(false), [revealed, setRevealed] = useState(false), [mode, setMode] = useState('film'), [t, setT] = useState(0), [playing, setPlaying] = useState(false), [view, setView] = useState(null);
+  const [t, setT] = useState(initialTime);
+  const clock = useRef({ t, playing: false, last: 0 }), lastData = useRef({}), lastUi = useRef(0), modeRef = useRef('film');
+  const [ready, setReady] = useState(false), [revealed, setRevealed] = useState(false), [mode, setMode] = useState('film'), [playing, setPlaying] = useState(false), [view, setView] = useState(null);
   const [selected, setSelected] = useState(null), [inst, setInst] = useState(null);
   const [query, setQuery] = useState(''), [searchOpen, setSearchOpen] = useState(false), [active, setActive] = useState(0);
   const [person, setPerson] = useState('PF'), [manualSegment, setManualSegment] = useState(null), [info, setInfo] = useState(false);
@@ -145,6 +157,18 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
   const ufIndex = code => ds ? ds.ufs.findIndex(s => s.uf === code) : -1;
   const bands = ds ? ds.segments.map((s, i) => i).filter(i => ds.segments[i] !== 'Indisponível') : [];
   const { i: chapter, p } = chapterAt(t);
+  const branchScene = mode === 'film' && chapter === BRANCH;
+  const branchYear = branchScene && history ? branchIndex(p, history.frames.length) : 0;
+  const pauseBranch = useCallback(() => {
+    clock.current.playing = false;
+    setPlaying(false);
+  }, []);
+  function seekBranch(index) {
+    pauseBranch();
+    const time = STARTS[BRANCH] + branchProgress(index, history.frames.length) * CHAPTERS[BRANCH].ms;
+    clock.current.t = time;
+    setT(time);
+  }
   const latest = ds ? ds.months.length - 1 : 0;
   // Ordem das redes: posição de cada instituição na sequência em que acende (0 a 6).
   const networkRank = useMemo(() => meta ? meta.institutions.map(x => { const k = NETWORK_ORDER.indexOf(x.cnpjBase); return k >= 0 ? k : x.segment === 'Cooperativa de Crédito' ? 5 : 6; }) : [], [meta]);
@@ -158,14 +182,15 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
   const series = useMemo(() => cube ? ds.months.map((_, m) => ds.ufs.map((__, s) => rate(cube.get(m, segment, -1, s)))) : [], [cube, segment]);
   // Gráfico da inadimplência: taxa de cada UF por mês (todas as faixas) e, no último mês, por faixa. Lido pelo relógio do filme.
   const chartRef = useRef(null), chartX = useRef(null), chartY = useRef(null), chartDom = useRef(null);
+  const stateShapes = useMemo(() => Object.fromEntries((states?.features ?? []).map(f => {
+    const { uf, name } = f.properties;
+    const g = upright(f), path = geoPath(geoMercator().fitSize([26, 26], g)).digits(1), b = path.bounds(g);
+    return [uf, { center: geoCentroid(g), d: path(g), cx: (b[0][0] + b[1][0]) / 2, cy: (b[0][1] + b[1][1]) / 2, name, color: REGION[UF_REGION[uf]]?.[1] || '#16323f' }];
+  })), [states]);
   chartRef.current = useMemo(() => {
     if (!cube || !states) return null;
     const last = ds.months.length - 1, list = ds.segments.map((_, i) => i).filter(i => ds.segments[i] !== 'Indisponível');
-    const shapes = ds.ufs.map(u => {
-      const f = states.features.find(x => x.properties?.uf === u.uf); if (!f) return null;
-      const g = upright(f), path = geoPath(geoMercator().fitSize([26, 26], g)).digits(1), b = path.bounds(g);
-      return { center: geoCentroid(g), d: path(g), cx: (b[0][0] + b[1][0]) / 2, cy: (b[0][1] + b[1][1]) / 2, name: u.name, color: REGION[UF_REGION[u.uf]]?.[1] || '#16323f' };
-    });
+    const shapes = ds.ufs.map(u => stateShapes[u.uf]);
     const months = ds.months.map((_, m) => ds.ufs.map((__, s) => rate(cube.get(m, -1, -1, s))));
     const byBand = new Map([-1, ...list].map(b => [b, ds.ufs.map((_, s) => rate(cube.get(last, b, -1, s)))]));
     const top = rows => Math.max(...rows.flat().filter(v => v != null));
@@ -174,7 +199,7 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
     const yMonths = Math.ceil(top(months) * 1.12), yBand = new Map([...byBand].map(([b, row]) => [b, b < 0 ? yMonths : Math.ceil(top([row]) * 1.12)]));
     return { shapes, months, byBand, yMonths, yBand, seq: [-1, ...list, -1], lon0, lon1, wave: shapes.map(sh => sh ? (sh.center[0] - lon0) / (lon1 - lon0) : 0),
       nationalMonths: ds.months.map((_, m) => rate(cube.get(m, -1, -1))), nationalBand: new Map([-1, ...list].map(b => [b, rate(cube.get(last, b, -1))])) };
-  }, [cube, states]);
+  }, [cube, states, stateShapes]);
   const ruralPoints = useMemo(() => places && rural ? places.filter(pl => rural.municipalities[pl.ibge] && pl.lon != null).map(pl => ({ type: 'Feature', id: +pl.ibge, geometry: { type: 'Point', coordinates: pl.visit || [pl.lon, pl.lat] }, properties: {} })) : null, [places, rural]);
   // Relevo da poupança. As células do ESTBAN (0,4° × 0,25°) são somadas em faixas de 0,8° de latitude; ao longo de cada
   // faixa, o saldo é suavizado por um núcleo gaussiano de 0,25° (cerca de 28 km), para que cada pico tenha encosta.
@@ -240,6 +265,28 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
     m.setFilter('pts-exact', filter(['<', ['get', 'p'], 3]));
     m.setFilter('pts-loose', filter(['>=', ['get', 'p'], 3]));
   }, [ready, networkStep, mode]);
+  useEffect(() => {
+    const m = map.current;
+    if (!ready || !branchScene || !m) return;
+    // Com o gráfico abaixo do território, o Brasil precisa caber em meia tela.
+    const minZoom = m.getMinZoom();
+    m.setMinZoom(.4);
+    lastData.current.cam = null;
+    return () => { if (map.current === m) m.setMinZoom(minZoom); };
+  }, [ready, branchScene]);
+  useEffect(() => {
+    const m = map.current;
+    if (!ready || !history || !branchScene || !m) return;
+    if (!m.getSource('last-branch')) {
+      addBranchLayers(m, history.features);
+      lastData.current.look = null;
+      lastData.current.branch = null;
+    }
+    const frame = history.frames[branchYear];
+    if (lastData.current.branch === frame) return;
+    paintBranchFrame(m, frame, lastData.current.branch);
+    lastData.current.branch = frame;
+  }, [ready, branchScene, history, branchYear]);
 
   useEffect(() => {
     if (!meta || !rows || !states || !municipalities || !places || !cubes || !pix || !rural || !ruralPoints || !savings || !regions || !host.current || map.current) return;
@@ -317,11 +364,13 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
     const w = m.getCanvas().clientWidth, h = m.getCanvas().clientHeight, k = Math.log2(Math.min(w, h * 1.25) / 1000);
     const top = places.find(pl => pl.ibge === pix.facts.highest.ibge);
     const brasil = { center: [c.center.lng, c.center.lat], zoom: c.zoom };
-    cams.current = { sea: { center: [-24, -26], zoom: brasil.zoom - .2 }, brasil, perto: { center: brasil.center, zoom: brasil.zoom + .25 }, fronteira: { center: top ? (top.visit || [top.lon, top.lat]) : brasil.center, zoom: 7.3 + k }, campo: { center: [brasil.center[0] - 2.5, brasil.center[1] - 1.5], zoom: brasil.zoom + .35 } };
+    const branchFit = m.cameraForBounds(BR_BOUNDS, { padding: branchLayout(w, h).padding });
+    const branch = branchFit ? { center: branchFit.center.toArray(), zoom: branchFit.zoom } : brasil;
+    cams.current = { sea: { center: [-24, -26], zoom: brasil.zoom - .2 }, brasil, branch, perto: { center: brasil.center, zoom: brasil.zoom + .25 }, fronteira: { center: top ? (top.visit || [top.lon, top.lat]) : brasil.center, zoom: 7.3 + k }, campo: { center: [brasil.center[0] - 2.5, brasil.center[1] - 1.5], zoom: brasil.zoom + .35 } };
   }
   function cameraAt(i, p) {
     const C = cams.current, w = map.current.getCanvas().clientWidth;
-    const legs = { abertura: [C.sea, C.brasil, 0, 1], rede: [C.brasil, C.perto, 0, 1], pix: [C.perto, C.brasil, 0, .3], fronteira: [C.brasil, C.fronteira, 0, .55],
+    const legs = { abertura: [C.sea, C.brasil, 0, 1], rede: [C.brasil, C.perto, 0, 1], 'ultima-agencia': [C.perto, C.branch, 0, .08], pix: [C.branch, C.brasil, 0, .15], fronteira: [C.brasil, C.fronteira, 0, .55],
       inad: [C.fronteira, C.brasil, 0, .3], renda: [C.brasil, C.brasil, 0, 1], poupanca: [C.brasil, C.brasil, 0, 1], rural: [C.brasil, C.campo, 0, .4] }[CHAPTERS[i].id];
     const u = smooth(clamp((p - legs[2]) / (legs[3] - legs[2])));
     return fromView(interpolateZoom(toView(legs[0], w), toView(legs[1], w))(u), w);
@@ -331,7 +380,8 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
     const fadeIn = (a = .12) => clamp(p / a);
     const L = { chart: 0, veil: 0, uf: 0, pts: 0, pix: 0, rural: 0, ridge: 0 }, id = CHAPTERS[i].id;
     if (id === 'rede') L.pts = 1;
-    if (id === 'pix') { L.pts = 1 - fadeIn(.15); L.pix = fadeIn(.15) * .85; }
+    if (i === BRANCH) { L.pts = 1 - fadeIn(.05); L.branch = fadeIn(.07); }
+    if (id === 'pix') { L.branch = 1 - fadeIn(.09); L.pix = fadeIn(.15) * .85; }
     if (id === 'fronteira') { L.pix = .85; L.pts = clamp((p - .55) / .2) * .8; }
     if (id === 'inad') { L.pix = .85 * (1 - fadeIn(.2)); L.pts = .8 * (1 - fadeIn(.2)); L.uf = .6 * clamp((p - .06) / .1); L.chart = clamp((p - .16) / .03); L.veil = VEIL * smooth(clamp((p - .22) / .16)); }
     if (id === 'renda') { L.uf = .6; L.chart = 1; L.veil = VEIL; }
@@ -342,7 +392,8 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
   function applyLook(L) {
     const m = map.current; if (!m?.getLayer('pts-exact')) return;
     const pts = instRef.current != null ? .12 : L.pts;
-    const key = [L.chart, L.veil, L.uf, pts, L.pix, L.rural, L.ridge].map(v => v.toFixed(3)).join(); if (key === lastData.current.look) return; lastData.current.look = key;
+    const branch = L.branch ?? 0;
+    const key = [L.chart, L.veil, L.uf, pts, L.pix, L.rural, L.ridge, branch].map(v => v.toFixed(3)).join(); if (key === lastData.current.look) return; lastData.current.look = key;
     if (chart.current) { chart.current.style.opacity = L.chart; chart.current.style.visibility = L.chart > .01 ? 'visible' : 'hidden'; }
     if (veil.current) veil.current.style.opacity = L.veil;
     if (ridges.current) { ridges.current.style.opacity = L.ridge; ridges.current.style.visibility = L.ridge > .01 ? 'visible' : 'hidden'; }
@@ -354,6 +405,11 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
     m.setPaintProperty('pts-loose', 'circle-opacity', pts ? ['interpolate', ['linear'], ['zoom'], 10.5, pts, 12.5, pts * .18] : 0);
     m.setPaintProperty('rural', 'circle-opacity', L.rural * .62);
     m.setPaintProperty('rural', 'circle-stroke-opacity', L.rural * .9);
+    if (m.getLayer('branch-active')) {
+      m.setPaintProperty('branch-active', 'circle-opacity', branch * .64);
+      m.setPaintProperty('branch-lost', 'circle-opacity', branch);
+      m.setPaintProperty('branch-lost', 'circle-stroke-opacity', branch);
+    }
   }
   const EXPLORE = { chart: 0, veil: 0, uf: 0, pts: 1, pix: 0, rural: 0, ridge: 0 };
   // Sob a folha de papel, antes de o mapa aparecer, todas as camadas do filme desenham uma vez. A placa de vídeo
@@ -500,7 +556,10 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
     c.playing = true; c.last = 0; setPlaying(true);
   }
   function jump(i) {
+    cancelAnim();
+    setInfo(false);
     const c = clock.current; c.t = STARTS[i] + 1; c.last = 0; c.playing = true; setPlaying(true);
+    if (i === BRANCH) c.t += CHAPTERS[i].ms * .09;
     if (modeRef.current !== 'film') { modeRef.current = 'film'; setMode('film'); lastData.current.cam = null; map.current?.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); requestAnimationFrame(computeCameras); }
     setManualSegment(null); clearInst(); clearPoint(); lastData.current.look = null; setT(c.t);
   }
@@ -597,7 +656,7 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
     <button className="atlas-menu" aria-label="Menu" aria-expanded={menu} aria-controls="territory-nav" onClick={() => setMenu(v => !v)}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" /></svg></button>
     <nav id="territory-nav" className={menu ? 'is-open' : ''} aria-label="Navegação principal">{APP_NAVIGATION.map(([k, l]) => <a key={k} href={BASE + '?view=' + k} onClick={e => go(e, k)}>{l}</a>)}</nav>
   </header>;
-  if (!meta || !rows || !places || !cubes || !states || !pix || !rural || !savings || !regions) {
+  if (!meta || !rows || !places || !cubes || !states || !municipalities || !pix || !rural || !savings || !regions) {
     // Espera dos dados: o mesmo papel do palco, com o progresso real dos conjuntos já recebidos.
     const parts = [meta, pointData, places, states, municipalities, pf, pj, pix, rural, savings, regions], done = parts.filter(Boolean).length;
     return <main className="territory atlas-landing mode-film is-waiting">{header}
@@ -629,6 +688,8 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
     <><h2 className="narrow-only">Atlas do dinheiro e patrimônio no território brasileiro</h2><p className="src narrow-only">Dados públicos do Banco Central e do IBGE.</p></>,
     <><h2>Agências</h2><p className="network-now">{networkStep >= 0 && <><i style={{ background: networkNames[networkStep].color }} />{networkNames[networkStep].name} <span>{nf(networkCounts[networkStep])} unidades</span></>}</p>
       <p className="src">{nf(c.kinds.agencia)} agências e {nf(c.units - c.kinds.agencia)} postos no endereço cadastrado. BCB, 05/11/2026; CNEFE 2022 (IBGE).</p></>,
+    history ? <BranchCaption history={history} index={branchYear} onSeek={seekBranch} onPause={pauseBranch} /> :
+      <><h2>A última agência</h2><p className="src">{branchError || 'Carregando a série municipal…'}</p></>,
     <><h2>Pix</h2><div className="atlas-reading"><strong>{pixPct(pix.national[pixMonth])}</strong><span>da população pagou em {ym(pix.months[pixMonth])}</span></div>
       <div className="atlas-rate-legend">{PIX_STOPS.map(([v, col], i) => <span key={v}><i style={{ background: col }} />{v / 10}{i === PIX_STOPS.length - 1 ? '%+' : ''}</span>)}</div>
       <p className="src">Pessoas físicas pagadoras sobre a população, por município. BCB, dados abertos; IBGE, estimativa 2025.</p></>,
@@ -644,7 +705,7 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
       <p className="src">Pelo município do empreendimento. BCB, SICOR; {nf(rural.coverage.operations * 100, 0)}% das operações e {nf(rural.coverage.value * 100, 0)}% do valor de 2025 trazem município.</p></>,
   ];
 
-  return <main className={'territory atlas-landing mode-' + mode + (revealed ? ' is-revealed' : '') + (lite ? ' is-lite' : '')}>
+  return <main className={'territory atlas-landing mode-' + mode + (revealed ? ' is-revealed' : '') + (lite ? ' is-lite' : '') + (branchScene ? ' in-branch' : '')}>
     {header}
     <div className="body">
       <aside className="column" ref={column} aria-hidden={mode === 'film'}>
@@ -695,16 +756,18 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
         <svg className="ridges" ref={ridges} aria-hidden="true" />
         <div className="veil" ref={veil} />
         <svg className="chart" ref={chart} aria-hidden="true" />
+        {branchScene && history && revealed && <LastBranch history={history} index={branchYear} shapes={stateShapes} map={map.current} playing={playing} onPause={pauseBranch} />}
         {mode === 'film' && !revealed && <p className="film-loading" role="status"><span className="film-loading-bar" aria-hidden="true" />Carregando o relevo…</p>}
         {mode === 'film' && caption[chapter] && <div className="caption" aria-live="off">{caption[chapter]}</div>}
         {mode === 'film' && <nav className="film-bar" aria-label="Percurso">
           <button className="atlas-play" onClick={play} aria-label={playing ? 'Pausar' : 'Reproduzir'}>{playing ? <svg viewBox="0 0 20 20"><path d="M7 5v10M13 5v10" /></svg> : <svg viewBox="0 0 20 20"><path d="M7 5l8 5-8 5z" /></svg>}</button>
-          <ol>{CHAPTERS.map((ch, i) => <li key={ch.id} style={{ flex: ch.ms }}><button onClick={() => jump(i)} aria-current={chapter === i ? 'step' : undefined}><span className="track"><span style={{ width: (i < chapter ? 100 : chapter === i ? p * 100 : 0) + '%' }} /></span><span className="label">{ch.id === 'fronteira' && top ? top.name : ch.label}</span></button></li>)}</ol>
+          <ol>{CHAPTERS.map((ch, i) => <li key={ch.id} style={{ flex: ch.ms }}><button onClick={() => jump(i)} aria-label={ch.id === 'fronteira' && top ? top.name : ch.label} aria-current={chapter === i ? 'step' : undefined}><span className="track"><span style={{ width: (i < chapter ? 100 : chapter === i ? p * 100 : 0) + '%' }} /></span><span className="label">{ch.id === 'fronteira' && top ? top.name : ch.label}</span></button></li>)}</ol>
           <button className="skip" onClick={() => { clock.current.playing = false; setPlaying(false); converge(true); }}>Explorar</button>
         </nav>}
         {mode === 'explore' && <div className="atlas-scene-camera map-zoom"><button aria-label="Aproximar" onClick={() => map.current?.zoomIn({ duration: 300 })}><svg viewBox="0 0 20 20"><path d="M4 10h12M10 4v12" /></svg></button><button aria-label="Afastar" onClick={() => map.current?.zoomOut({ duration: 300 })}><svg viewBox="0 0 20 20"><path d="M4 10h12" /></svg></button></div>}
         {mode === 'explore' && <div className="atlas-source"><span>{lite ? '' : 'Relevo: Terrain Tiles (Mapzen) · '}base OpenFreeMap, © OpenStreetMap · malhas IBGE</span><button aria-label="Notas sobre os dados" aria-expanded={info} onClick={() => setInfo(v => !v)}><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" /><path d="M10 9v5M10 6.2v.1" /></svg></button></div>}
         {info && <aside className="atlas-data-info"><button aria-label="Fechar" onClick={() => setInfo(false)}>×</button>
+          <p>Em “A última agência”, cada ano mostra, entre os municípios com agência em dez/2013, os que ficaram sem agência naquela posição. O verde indica presença de posto cooperativo no mesmo período. Postos eletrônicos e correspondentes ficam fora da comparação. <a href="https://www.bcb.gov.br/estabilidadefinanceira/agencias-postos-filiais" target="_blank" rel="noreferrer">Cadastro do BCB</a>.</p>
           <p>Agências e postos: {nf(100 * ((c.precision.numero || 0) + (c.precision.numero_aproximado || 0) + (c.precision.logradouro || 0)) / c.located, 0)}% localizados pelo número ou pela rua; os demais, por CEP, bairro ou município, quase somem na escala de rua. Cores dos cinco maiores bancos; cooperativas em verde; demais instituições em azul-petróleo.</p>
           <p>Pix: pessoas físicas pagadoras no mês divididas pela população estimada de 2025 em todos os meses; a razão pode passar de 100%. Mês corrente excluído por estar incompleto.</p>
           <p>Poupança e crédito por agência: ESTBAN jun/2026, onde a operação é contabilizada. Crédito rural: grandes operações de comercialização e industrialização costumam vir sem município e ficam fora do mapa.</p>
