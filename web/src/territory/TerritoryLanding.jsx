@@ -127,6 +127,7 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
   const pix = useLoad(() => territoryJSON('pix-adocao.json'), setFailure), rural = useLoad(() => territoryJSON('rural-2025.json'), setFailure);
   const savings = useLoad(() => territoryJSON('poupanca-grid.json'), setFailure), regions = useLoad(() => territoryJSON('ifdata-regiao.json'), setFailure);
   const [branchError, setBranchError] = useState('');
+  const [branchScope, setBranchScope] = useState(null);
   const branchData = useLoad(() => territoryJSON('ultima-agencia.json'), setBranchError);
   const history = useMemo(() => places && branchData ? branchHistory(branchData, places) : null, [places, branchData]);
   const [details, setDetails] = useState(null), [menu, setMenu] = useState(false);
@@ -688,7 +689,7 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
     <><h2 className="narrow-only">Atlas do dinheiro e patrimônio no território brasileiro</h2><p className="src narrow-only">Dados públicos do Banco Central e do IBGE.</p></>,
     <><h2>Agências</h2><p className="network-now">{networkStep >= 0 && <><i style={{ background: networkNames[networkStep].color }} />{networkNames[networkStep].name} <span>{nf(networkCounts[networkStep])} unidades</span></>}</p>
       <p className="src">{nf(c.kinds.agencia)} agências e {nf(c.units - c.kinds.agencia)} postos no endereço cadastrado. BCB, 05/11/2026; CNEFE 2022 (IBGE).</p></>,
-    history ? <BranchCaption history={history} index={branchYear} onSeek={seekBranch} onPause={pauseBranch} /> :
+    history ? <BranchCaption history={history} index={branchYear} scope={branchScope} onSeek={seekBranch} onPause={pauseBranch} /> :
       <><h2>A última agência</h2><p className="src">{branchError || 'Carregando a série municipal…'}</p></>,
     <><h2>Pix</h2><div className="atlas-reading"><strong>{pixPct(pix.national[pixMonth])}</strong><span>da população pagou em {ym(pix.months[pixMonth])}</span></div>
       <div className="atlas-rate-legend">{PIX_STOPS.map(([v, col], i) => <span key={v}><i style={{ background: col }} />{v / 10}{i === PIX_STOPS.length - 1 ? '%+' : ''}</span>)}</div>
@@ -734,6 +735,7 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
           </div>}
           <div className="place"><h2>{muni ? muni.name : viewIdx >= 0 ? ds.ufs[viewIdx].name : 'Brasil'}</h2>{muni && <span>{muni.uf}</span>}</div>
           {view && <p className="counts">{nf(view.counts.agencia)} agências · {nf(view.counts.postos)} postos{muniPix ? ` · Pix: ${pixPct(muniPix[pixLast])} da população pagou em ${ym(pix.months[pixLast])}` : ''}</p>}
+          <a className="analyze" href={BASE + '?view=rede' + (muni ? '&municipio=' + muni.ibge : '')}>Histórico de agências e postos</a>
           {instInfo && <div className="inst-detail"><div className="inst-chip"><i style={{ background: instInfo.color || KIND_COLOR.agencia }} /><span>{instInfo.name}</span><button aria-label="Todas as instituições" onClick={clearInst}>×</button>{instInfo.analysisId && <a className="analyze" href={ANALYSIS + instInfo.analysisId} onClick={e => openAnalysis(e, instInfo.analysisId)}>Analisar</a>}</div>
             {regionLine(instInfo) && <p className="src">Carteira de crédito por região do tomador: {regionLine(instInfo)}. IF.data, {ym(regions.period)}, conglomerado prudencial.</p>}</div>}
           {view?.topInst.length > 0 && !instInfo && <ol className="insts">{view.topInst.map(([i, n]) => { const x = meta.institutions[i]; return <li key={i}><button onClick={() => chooseInst(i)}>
@@ -756,7 +758,7 @@ export default function TerritoryLanding({ catalog, onNavigate, onOpenInstitutio
         <svg className="ridges" ref={ridges} aria-hidden="true" />
         <div className="veil" ref={veil} />
         <svg className="chart" ref={chart} aria-hidden="true" />
-        {branchScene && history && revealed && <LastBranch history={history} index={branchYear} shapes={stateShapes} map={map.current} playing={playing} onPause={pauseBranch} />}
+        {branchScene && history && revealed && <LastBranch history={history} index={branchYear} shapes={stateShapes} map={map.current} playing={playing} onPause={pauseBranch} onScope={setBranchScope} />}
         {mode === 'film' && !revealed && <p className="film-loading" role="status"><span className="film-loading-bar" aria-hidden="true" />Carregando o relevo…</p>}
         {mode === 'film' && caption[chapter] && <div className="caption" aria-live="off">{caption[chapter]}</div>}
         {mode === 'film' && <nav className="film-bar" aria-label="Percurso">

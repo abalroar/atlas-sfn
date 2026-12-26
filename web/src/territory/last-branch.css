@@ -69,6 +69,11 @@
 .branch-time input { width: 100%; min-width: 60px; margin: 0; height: 24px; accent-color: var(--ink); pointer-events: auto; cursor: ew-resize; }
 .branch-time input:focus-visible { outline: 1px solid var(--muted); outline-offset: 1px; }
 .territory .branch-note { max-width: 60ch; }
+.territory .branch-history {
+  pointer-events: auto; white-space: nowrap; color: var(--ink); font-size: 13px; font-weight: 600;
+  text-decoration: underline; text-decoration-color: #829da9; text-underline-offset: 3px;
+}
+.territory .branch-history:hover { text-decoration-color: currentColor; }
 .territory .branch-note b { white-space: nowrap; }
 .territory .branch-note .src { margin-top: 4px !important; }
 @container (width < 490px) {

@@ -1,7 +1,8 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Marker } from 'maplibre-gl';
 import { monthLabel } from '../atlas-data.js';
-import { branchLayout, BRANCH_COLORS } from './last-branch.js';
+import { BASE } from '../data.js';
+import { branchHistoryQuery, branchLayout, BRANCH_COLORS } from './last-branch.js';
 import './last-branch.css';
 
 const number = n => n == null ? 'N/D' : n.toLocaleString('pt-BR');
@@ -9,7 +10,7 @@ const date = period => monthLabel(period.slice(0, 4) + '-' + period.slice(4));
 const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 const marker = kind => <i aria-hidden="true" style={{ backgroundColor: BRANCH_COLORS[kind] }} />;
 
-export function BranchCaption({ history, index, onSeek, onPause }) {
+export function BranchCaption({ history, index, scope, onSeek, onPause }) {
   const { frames, size } = history;
   const frame = frames[index], first = date(frames[0].period), last = date(frames.at(-1).period);
   return <div className="branch-caption">
@@ -25,7 +26,9 @@ export function BranchCaption({ history, index, onSeek, onPause }) {
     <div className="branch-note">
       <p>{index ? <>Dos {number(size)} municípios com agência em {first}, <b>{marker('agency')}{number(frame.active)}</b> têm ao menos uma.</> :
         <>As barras mostram quantos municípios do grupo de {first} ficaram sem agência.</>}</p>
-      <p className="src">BCB · Unicad, {first} a {last}. Bancos comerciais, múltiplos e Caixa.</p>
+      <p className="src">BCB · Unicad, {first} a {last}.{' '}
+        <a className="branch-history" href={BASE + branchHistoryQuery(frames, index, scope)}>Histórico municipal →</a>
+      </p>
     </div>
   </div>;
 }
@@ -57,7 +60,7 @@ function StateBars({ history, frame, shapes, onChoose }) {
   </div>;
 }
 
-function CityList({ frame, initial, map, onBack }) {
+function CityList({ frame, initial, map, onBack, onScope }) {
   const [uf, setUf] = useState(initial.uf), [query, setQuery] = useState(initial.name ?? '');
   const [focus, setFocus] = useState(initial.ibge ? initial : null);
   const cities = useMemo(() => {
@@ -69,6 +72,11 @@ function CityList({ frame, initial, map, onBack }) {
   const inService = focus && (!uf || focus.uf === uf) && normalize(focus.name + ' ' + focus.uf).includes(normalize(query))
     && focus.counts[frame.index] > 0;
   const pinned = inService ? focus : selected;
+  const ibge = pinned?.ibge;
+  useEffect(() => {
+    onScope({ uf, ibge });
+    return () => onScope(null);
+  }, [uf, ibge, onScope]);
   useEffect(() => {
     if (!map || !pinned) return;
     const ring = document.createElement('div');
@@ -101,7 +109,7 @@ function CityList({ frame, initial, map, onBack }) {
   </div>;
 }
 
-export const LastBranch = memo(function LastBranch({ history, index, shapes, map, playing, onPause }) {
+export const LastBranch = memo(function LastBranch({ history, index, shapes, map, playing, onPause, onScope }) {
   const container = useRef(null);
   const [layout, setLayout] = useState(null), [list, setList] = useState(null);
   useEffect(() => {
@@ -136,7 +144,7 @@ export const LastBranch = memo(function LastBranch({ history, index, shapes, map
   return <section ref={container} className={'branch-scene' + (layout?.stacked ? ' stacked' : '')}
     aria-label="Evolução da rede municipal" style={{'--strip': (layout?.strip ?? 0) + 'px'}}>
     {layout && <div className="branch-paper">
-      {list != null ? <CityList key={list.ibge ?? list.uf} frame={frame} initial={list} map={map} onBack={() => setList(null)} /> :
+      {list != null ? <CityList key={list.ibge ?? list.uf} frame={frame} initial={list} map={map} onScope={onScope} onBack={() => setList(null)} /> :
         <div className="branch-summary">
           <div className="branch-row">
             <div className="branch-total"><strong>{number(index ? frame.lost : history.size)}</strong>
