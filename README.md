@@ -80,6 +80,8 @@ A landing publicada é a composição territorial (`web/src/territory/`), com da
 
 O capítulo [A última agência](web/tools/LAST_BRANCH.md) abre em `?capitulo=ultima-agencia`. O mapa acompanha os municípios que tinham agência em dezembro de 2013 e identifica a presença de postos cooperativos a partir do corte de 2016.
 
+Em `?view=rede`, o histórico municipal compara duas posições do Unicad. A consulta inclui perdas de agências, saídas do último posto, novas coberturas, série por município e exportação do recorte em CSV.
+
 ## Organização
 
 | Pasta | Conteúdo |

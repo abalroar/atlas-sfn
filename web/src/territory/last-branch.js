@@ -18,6 +18,16 @@ export function branchIndex(progress, count) {
   return Math.round(clamp((progress - .10) / .70) * (count - 1));
 }
 
+// No ano-base ainda não há duas posições distintas. Abre-se então o intervalo completo.
+export function branchHistoryQuery(frames, index, scope) {
+  const query = new URLSearchParams({
+    view: 'rede', recorte: 'lastAgency', de: frames[0].period, ate: (index ? frames[index] : frames.at(-1)).period,
+  });
+  if (scope?.uf) query.set('uf', scope.uf);
+  if (scope?.ibge) query.set('municipio', scope.ibge);
+  return '?' + query;
+}
+
 export function branchHistory(data, places) {
   const { periods, agencies, cooperatives, posts } = data;
   // Uma referência municipal fixa evita projetar os endereços da rede atual no passado.
