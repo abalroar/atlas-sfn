@@ -80,7 +80,7 @@ A landing publicada é a composição territorial (`web/src/territory/`), com da
 
 O capítulo [A última agência](web/tools/LAST_BRANCH.md) abre em `?capitulo=ultima-agencia`. O mapa acompanha os municípios que tinham agência em dezembro de 2013 e identifica a presença de postos cooperativos a partir do corte de 2016.
 
-Em `?view=rede`, o histórico municipal compara duas posições do Unicad. A consulta inclui perdas de agências, saídas do último posto, novas coberturas, série por município e exportação do recorte em CSV.
+Em `?view=rede`, o histórico municipal compara duas posições do Unicad. A consulta inclui perdas de agências, saídas do último posto, novas coberturas, série por município e exportação do recorte em CSV. No recorte [Ficaram sem agência nem posto](https://matheusprat.es/atlas-sfn/?view=rede&recorte=loss&de=201612&ate=202611), de dez/2016 a nov/2026, a tela e o CSV incluem os [correspondentes cadastrados em 24/12/2026](web/tools/LAST_BRANCH.md#correspondentes-nos-743-municípios).
 
 O capítulo [Ritmo do Pix](https://matheusprat.es/atlas-sfn/?capitulo=ritmo-pix) compara as quantidades diárias de Pix liquidados no SPI com a média de cada mês. A [metodologia](experiments/atlas-explorer/EXPERIMENT.md#ritmo-do-pix) descreve o ajuste da data de referência ao calendário bancário.
 

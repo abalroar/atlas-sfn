@@ -51,3 +51,25 @@ Cada vetor segue a ordem de `periods`. O valor zero indica ausência de unidades
 Em dezembro de 2019, uma linha da Caixa em Campo Grande (MS) traz duas colunas adicionais no endereço. O gerador recupera município e UF nas colunas deslocadas para aquele CNPJ e CEP.
 
 Nos postos, sete ocorrências de deslocamento de colunas são tratadas pelo período, CEP, município e UF. Elas abrangem Guaramirim (2018–2020), Campinas (2019), Minaçu e Tibau do Sul (2020) e São José do Rio Preto (2026). A última linha citada não traz código IBGE ou identificador da instalação. Em 2025 e 2026, um posto registrado como GOIANA em Goiás tem código IBGE vazio. O identificador de instalação, o CEP 74115-100 e a UF permitem vinculá-lo a Goiânia.
+
+## Correspondentes nos 743 municípios
+
+No [histórico municipal](https://matheusprat.es/atlas-sfn/?view=rede&recorte=loss&de=201612&ate=202611), o recorte “Ficaram sem agência nem posto” entre dezembro de 2016 e novembro de 2026 tem um complemento com data própria. Os filtros de UF e de situação inicial também se aplicam às oito colunas adicionais do CSV. Em 24/12/2026, os 743 municípios tinham pelo menos uma instalação cadastrada para movimentação de conta e pagamentos. São 7.723 registros no total, dos quais 6.876 com os incisos II e III na mesma linha, na [classificação usada pelo BCB](https://dadosabertos.bcb.gov.br/dataset/correspondentes). Empresas e instalações podem compartilhar endereço. Dos 615 municípios em que o último posto era um PAA do Bradesco, 604 tinham ao menos um correspondente contratado pelo banco em dezembro, considerando todos os tipos de serviço. A consulta não informa quando o contrato começou.
+
+O CSV cruza município IBGE e UF, conta registros e empresas (CNPJ-base) e lista as instituições contratantes. A classificação do cadastro segue o art. 8º da [Resolução 3.954](https://normativos.bcb.gov.br/Lists/Normativos/Attachments/49450/Res_3954_v1_O.pdf). O art. 2º da [Resolução CMN 4.935](https://www.bcb.gov.br/estabilidadefinanceira/exibenormativo?numero=4935&tipo=Resolu%C3%A7%C3%A3o+CMN) admite plataformas eletrônicas.
+
+A conferência de 25/12/2026 encontrou endereço compatível em 736 municípios. Nas listas do Open Finance do BB e do Bradesco, exigimos coincidência de município, UF, CNPJ-base do correspondente, instituição e ao menos um serviço em comum entre II e III, com logradouro e CEP. O BB codifica o município com zero seguido dos primeiros seis algarismos do IBGE. São 504 municípios pelo BB e 687 pelo Bradesco, com interseção de 470. Nos 16 restantes com contrato da Caixa, consultamos lotéricas e Caixa Aqui no [localizador da Caixa](https://www.caixa.gov.br/atendimento/Paginas/encontre-a-caixa.aspx). Em 14 havia lotérica e em Serra do Navio havia Caixa Aqui, com município, CNPJ-base e endereço conferidos. Acarape ficou sem correspondência pelos critérios acima.
+
+Os serviços do Open Finance são informados por correspondente. O campo de acesso público tem interpretação ambígua na [especificação](https://github.com/OpenBanking-Brasil/all-services-repo/blob/main/api_opendata_channels_do_open_finance_brasil/2.1.0.yaml) e aparece como falso em toda a lista do Bradesco. O endereço é um indício de presença física. A disponibilidade efetiva de atendimento, saque ou depósito em cada local permanece N/D. Os sete municípios sem endereço confirmado continuam com registro no BCB.
+
+### Como reproduzir a conferência
+
+As consultas retornam a posição disponível na data do acesso. Para a mesma posição, use as cópias arquivadas fora do repositório. O JSON contém os SHA-256 do CSV original e de cada conjunto de páginas concatenadas em ordem numérica.
+
+- [CSV do BCB](https://olinda.bcb.gov.br/olinda/servico/Informes_Correspondentes/versao/v1/odata/Correspondentes?$format=text/csv) em UTF-8.
+- [BB](https://opendata.api.bb.com.br/open-banking/channels/v2/banking-agents?page=1&page-size=1000) em arquivos bb1k.json a bb12k.json e [Bradesco](https://api.bradesco.com/bradesco/open-banking/channels/v2/banking-agents?page=1&page-size=1000) em brad1.json a brad22.json. Usar page-size=1000 e conferir totalPages.
+- As verificações manuais da Caixa estão registradas por código IBGE no gerador. Para uma nova posição, refaça essas consultas e atualize as datas, a conferência de integridade e os testes antes de substituir o recorte.
+
+```sh
+.venv/bin/python web/tools/export_correspondents.py caminho/corr-full.csv pasta-bb pasta-bradesco
+```
