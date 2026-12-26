@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { BASE, download } from '../data.js';
 import HistoryMap from './HistoryMap.jsx';
-import { compareCity, dateLabel, firstPA, groups, historyCsv, lastProvider, needsPosts, normalize, number, partLabel, parts, source } from './network-history.js';
+import { compareCity, correspondentCounts, correspondentSnapshot, dateLabel, firstPA, groups, historyCsv, lastProvider, needsPosts, normalize, number, partLabel, parts, source } from './network-history.js';
 import './network-history.css';
 
 const paths = ['territorio/ultima-agencia.json', 'territorio/historico-unidades.json', 'territorio/places.json',
@@ -54,8 +54,9 @@ function CitySearch({ places, onChoose }) {
   </div>;
 }
 
-function CityHistory({ city, data, start, end, onBack }) {
+function CityHistory({ city, data, start, end, onBack, snapshot }) {
   const { ibge, name, uf } = city;
+  const correspondents = snapshot?.towns[ibge];
   const series = [data.agencies[ibge], data.posts[ibge], data.cooperatives[ibge]];
   const max = Math.max(1, ...series[0], ...series[1]);
   return <section className="nh-city" aria-label="Histórico municipal">
@@ -71,15 +72,25 @@ function CityHistory({ city, data, start, end, onBack }) {
     </div>)}
     <small>PAC · postos de cooperativas, incluídos nos postos</small>
     {(city.last || city.lastBranch) && <p>Últimos registros antes da saída no período<b><LastUnits city={city}/></b></p>}
+    {correspondents && <p><b>Correspondentes em {snapshot.position}</b><br/>
+      {number(correspondents.records)} {correspondents.records === 1 ? 'registro' : 'registros'} em {number(correspondents.companies)} {correspondents.companies === 1 ? 'empresa' : 'empresas'}<br/>
+      {number(correspondents.both)} com movimentação de conta e pagamentos<br/>
+      {Object.entries(correspondents.banks).map(unitName).join(', ')}<br/>
+      {correspondents.addresses.length ? 'Endereço localizado · ' + correspondents.addresses.join(', ') : 'Endereço sem confirmação nas fontes consultadas.'}</p>}
     <button className="nh-link" onClick={onBack}>Voltar ao resumo</button>
   </section>;
 }
 
-function Summary({ rows, group, setGroup, part, setPart, counts, from, to }) {
+function Summary({ rows, group, setGroup, part, setPart, counts, from, to, listed, snapshot, onChoose }) {
   const filtered = rows.filter(r => r[group]);
   const breakdown = groups[group].parts.map(key => [key, filtered.filter(r => r[group] === key)]);
   const postOnly = breakdown.find(([key]) => key === 'postOnly')?.[1] ?? [];
   const main = lastProvider(postOnly);
+  const coverage = correspondentCounts(listed, snapshot);
+  const pending = coverage ? listed.filter(r => !snapshot.towns[r.ibge].addresses.length) : [];
+  const sameBank = coverage && main && postOnly.filter(r => r.last?.units.length === 1 &&
+    r.last.units[0][0] === main.base && r.last.units[0][2] === main.kind &&
+    snapshot.towns[r.ibge]?.banks[main.base]).length;
   const keptPosts = filtered.filter(r => r.after === 0 && r.pb > 0).length;
   const missing = rows.filter(r => r.after == null || (group !== 'empty' && r.before == null)).length;
   return <div className="nh-summary">
@@ -95,8 +106,19 @@ function Summary({ rows, group, setGroup, part, setPart, counts, from, to }) {
       {!!missing && <p className="nh-missing"><i aria-hidden="true" />{amount(missing)} sem série comparável · N/D</p>}
     </div>
     <div className="nh-reading">
+      {coverage && <>
+        <p>Em {snapshot.position}, <b>{coverage.both === coverage.total
+          ? coverage.total === 1 ? 'o município' : 'os ' + amount(coverage.total)
+          : number(coverage.both) + ' de ' + amount(coverage.total)}</b> {coverage.total === 1 ? 'tinha' : 'tinham'} correspondente cadastrado para movimentação de conta e pagamentos.
+          {coverage.located > 0 && <> Encontramos endereço compatível {coverage.total === 1 ? 'no município' : <>em <b>{amount(coverage.located)}</b></>}.</>}</p>
+        {pending.length > 0 && <details className="nh-pending">
+          <summary>Endereço sem confirmação em {amount(pending.length)}</summary>
+          {pending.map(r => <button key={r.ibge} onClick={() => onChoose(r)}>{r.name} · {r.uf}</button>)}
+        </details>}
+      </>}
       {group === 'loss' && part !== 'branchGone' && main && main.count > postOnly.length / 2 && main.count > 1 &&
-        <p>Em <b>{number(main.count)} dos {number(postOnly.length)}</b> municípios que tinham só postos, o último registro era de {main.kind === 'PAA' ? 'posto avançado' : main.kind} do {unitName([main.base, main.name])}.</p>}
+        <p>Em <b>{number(main.count)} dos {number(postOnly.length)}</b> municípios que tinham só postos, o último registro era de {main.kind === 'PAA' ? 'posto avançado' : main.kind} do {unitName([main.base, main.name])}.
+          {sameBank > 0 && <> Em {snapshot.position}, o banco tinha ao menos um correspondente cadastrado em <b>{number(sameBank)}</b> deles, considerando todos os tipos de serviço.</>}</p>}
       {group === 'fewer' && keptPosts > 0 &&
         <p>Entre os que perderam a última agência, {amount(keptPosts)} ainda {keptPosts === 1 ? 'tinha' : 'tinham'} posto em {dateLabel(to)}.</p>}
       {from < firstPA && <p>A série de postos começa em dez/2016. As opções marcadas como N/D usam essa data como início da comparação.</p>}
@@ -107,12 +129,12 @@ function Summary({ rows, group, setGroup, part, setPart, counts, from, to }) {
   </div>;
 }
 
-function CityTable({ rows, from, to, onChoose, group, part, setPart, uf }) {
+function CityTable({ rows, from, to, onChoose, group, part, setPart, uf, snapshot }) {
   const [page, setPage] = useState(0);
   const size = 15, pages = Math.ceil(rows.length / size);
   function saveCsv() {
     const filename = ['Atlas-rede', uf || 'BR', from, to, group, part].filter(Boolean).join('-');
-    download(new Blob([historyCsv(rows, from, to)], { type: 'text/csv;charset=utf-8' }), filename + '.csv');
+    download(new Blob([historyCsv(rows, from, to, snapshot)], { type: 'text/csv;charset=utf-8' }), filename + '.csv');
   }
   return <section className="nh-list">
     <div className="nh-row">
@@ -138,10 +160,19 @@ function CityTable({ rows, from, to, onChoose, group, part, setPart, uf }) {
   </section>;
 }
 
-function Notes() {
+function Notes({ snapshot }) {
   return <div className="nh-notes">
-    <p><a href={source} target="_blank" rel="noreferrer">BCB · Unicad</a> · Malhas do IBGE. Correspondentes, postos eletrônicos e sedes de cooperativas ficam fora da conta.</p>
+    <p><a href={source} target="_blank" rel="noreferrer">BCB · Unicad</a> · Malhas do IBGE. {snapshot ?
+      <><a href={snapshot.source} target="_blank" rel="noreferrer">Correspondentes</a> · {snapshot.position}. Cadastro e endereço não garantem atendimento presencial.</> :
+      <>Correspondentes, postos eletrônicos e sedes de cooperativas ficam fora da conta.{' '}
+        <a href={BASE + '?view=rede&recorte=loss&de=201612&ate=202611'}>Ver correspondentes nos municípios que ficaram sem agência nem posto entre dez/2016 e nov/2026</a>.</>}</p>
     <details><summary>Critérios e fontes</summary>
+      {snapshot && <>
+        <p>O mapa conta agências e postos. O resumo considera os correspondentes com movimentação de conta e pagamentos (incisos II e III) no mesmo registro. A ficha municipal e o CSV mostram também o total de registros e o número de empresas por CNPJ-base. Uma empresa pode ter vários registros.</p>
+        <p>Em {snapshot.checked}, cruzamos município, banco, CNPJ-base e serviço de movimentação ou pagamento com os endereços do BB e do Bradesco. Nos casos restantes com contrato da Caixa, conferimos o município e o CNPJ-base no localizador. O serviço pode variar por endereço. A consulta não informa se havia atendimento na data da saída.</p>
+        <a href={BASE + 'data/territorio/correspondentes.json'} download>Correspondentes por município</a>
+        {Object.entries(snapshot.locations).map(([bank, url]) => <a key={bank} href={url} target="_blank" rel="noreferrer">{bank} · endereços</a>)}
+      </>}
       <p>Comparamos o número de unidades nas duas datas. A série inclui cada dezembro desde 2013 e novembro de 2026. Uma unidade pode sair e voltar entre observações. O cadastro não informa aqui a causa da mudança nem a distância até o atendimento.</p>
       <p>Agências de bancos múltiplos, comerciais e Caixa. A série de postos começa em dezembro de 2016, após a inclusão dos postos de cooperativas (PAC) e a separação dos eletrônicos em julho. Inclui postos avançados (PAA), bancários (PAB) e especializados, como os de câmbio. Alguns têm acesso restrito.</p>
       <p>Zero indica que o cadastro não registra unidade. N/D indica falta de série comparável. Boa Esperança do Norte (MT) entra em 2025. Quando a quantidade de agências ou de postos cai a zero, a lista mostra a última posição positiva de cada tipo no intervalo. O traço indica que não houve essa passagem até a data final.</p>
@@ -175,6 +206,7 @@ function Explorer({ data }) {
   const city = rows.find(r => r.ibge === code);
   const mapRows = useMemo(() => city && !uf ? rows.filter(r => r.uf === city.uf) : rows, [rows, uf, city]);
   const listed = rows.filter(r => r[group] && (!part || r[group] === part));
+  const snapshot = correspondentSnapshot(data, from, to, group);
   useEffect(() => {
     const url = new URL(location.href);
     for (const [key, value] of Object.entries({ municipio: code, uf, de: from, ate: to, recorte: group, grupo: part })) {
@@ -220,17 +252,19 @@ function Explorer({ data }) {
             <option value="">Brasil</option>{data.ufs.map(u => <option key={u}>{u}</option>)}
           </select></label>
         </div>
-        {city ? <CityHistory {...{ city, data, start, end }} onBack={closeCity}/> :
-          <Summary {...{ rows, group, part, setPart, counts, from, to }} setGroup={changeGroup}/>}
+        {city ? <CityHistory {...{ city, data, start, end, snapshot }} onBack={closeCity}/> :
+          <Summary {...{ rows, group, part, setPart, counts, from, to, listed, snapshot }} onChoose={choose} setGroup={changeGroup}/>}
       </div>
       <div>
         <HistoryMap {...{ data, group, part, city }} rows={mapRows} uf={city?.uf || uf} onChoose={choose}/>
         {city && <p className="nh-context">{city.name} · {city.uf} · IBGE {city.ibge}</p>}
       </div>
     </div>
-    <Notes/>
+    {group === 'loss' && from === firstPA && to === '202611' && !snapshot &&
+      <p role="status">Dados de correspondentes indisponíveis. O CSV inclui apenas agências e postos.</p>}
+    <Notes snapshot={city && !snapshot?.towns[city.ibge] ? null : snapshot}/>
     <div hidden={!!city}>
-      <CityTable key={[from, to, group, uf, part].join()} rows={listed} {...{ from, to, group, uf, part, setPart }} onChoose={choose}/>
+      <CityTable key={[from, to, group, uf, part].join()} rows={listed} {...{ from, to, group, uf, part, setPart, snapshot }} onChoose={choose}/>
     </div>
   </article>;
 }
@@ -239,14 +273,16 @@ export default function NetworkHistory() {
   const [data, setData] = useState(null), [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all(paths.map(async path => {
+    const correspondents = fetch(BASE + 'data/territorio/correspondentes.json', { signal: controller.signal })
+      .then(res => res.ok ? res.json() : null).catch(() => null);
+    Promise.all([...paths.map(async path => {
       const response = await fetch(BASE + 'data/' + path, { signal: controller.signal });
       if (!response.ok) throw Error('O histórico municipal está indisponível.');
       return response.json();
-    })).then(([series, units, places, municipalities, states]) => {
+    }), correspondents]).then(([series, units, places, municipalities, states, correspondents]) => {
       const cities = places.map(p => ({ ...p, search: normalize(p.name + ' ' + p.uf + ' ' + p.ibge) }))
         .sort((a, b) => rank.compare(a.name, b.name) || a.uf.localeCompare(b.uf));
-      setData({ ...series, places: cities, units, municipalities, states, ufs: [...new Set(places.map(p => p.uf))].sort() });
+      setData({ ...series, places: cities, units, municipalities, states, correspondents, ufs: [...new Set(places.map(p => p.uf))].sort() });
     }).catch(e => { if (e.name !== 'AbortError') setError('O histórico municipal está indisponível.'); });
     return () => controller.abort();
   }, []);

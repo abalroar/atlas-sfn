@@ -85,14 +85,41 @@ export function lastProvider(rows) {
   return [...counts.values()].sort((a, b) => b.count - a.count)[0];
 }
 
-export function historyCsv(rows, from, to) {
+// A posição dos correspondentes é posterior ao período da rede. Só complementa o recorte de perda.
+export function correspondentSnapshot(data, from, to, group) {
+  const snapshot = data.correspondents;
+  return group === 'loss' && from === snapshot?.from && to === snapshot.to ? snapshot : null;
+}
+
+export function correspondentCounts(rows, snapshot) {
+  if (!snapshot || !rows.length) return null;
+  const towns = rows.map(r => snapshot.towns[r.ibge]);
+  if (towns.some(t => t?.both == null || !Array.isArray(t.addresses))) return null;
+  return { total: towns.length, both: towns.filter(t => t.both > 0).length,
+    located: towns.filter(t => t.addresses.length > 0).length };
+}
+
+export function historyCsv(rows, from, to, snapshot) {
   const endpoints = ['Agências', 'Postos', 'Dos quais PAC'].flatMap(item => [item + ' ' + from, item + ' ' + to]);
   const details = ['Agências', 'Postos'].flatMap(name => [name + ' · última posição antes de zerar no período',
     name + ' nessa posição (CNPJ base, instituição, tipo, quantidade)']);
   const columns = ['Código IBGE', 'Município', 'UF', ...endpoints, ...details, 'Fonte'];
+  const include = snapshot && from === snapshot.from && to === snapshot.to && rows.length > 0 && rows.every(r => r.loss);
+  if (include) columns.push('Registros de correspondentes em ' + snapshot.position, 'Empresas (CNPJ base)',
+    'Registros com movimentação de conta e pagamentos (II e III)', 'Instituições contratantes (CNPJ base, nome)',
+    'Fonte dos correspondentes', 'Endereço compatível no município · instituição ou canal em ' + snapshot.checked,
+    'Fonte do endereço', 'Atendimento presencial efetivo');
+  function extra(row) {
+    if (!include) return [];
+    const town = snapshot.towns[row.ibge], addresses = town?.addresses ?? [];
+    const sources = addresses.map(name => snapshot.locations[name] ?? snapshot.locations.Caixa);
+    return [town?.records, town?.companies, town?.both,
+      town && Object.entries(town.banks).map(bank => bank.join(', ')).join(' | '), snapshot.source,
+      addresses.join(' | ') || null, sources.join(' | ') || null, null];
+  }
   const quote = value => '"' + String(value ?? 'N/D').replaceAll('"', '""') + '"';
   return '\ufeff' + [columns, ...rows.map(r => [r.ibge, r.name, r.uf, r.before, r.after, r.pa, r.pb, r.ca, r.cb,
     ...[r.lastBranch, r.last].flatMap(last => [last?.period, last?.units.map(unit => unit.join(', ')).join(' | ')]),
-    'BCB · Unicad · ' + source])]
+    'BCB · Unicad · ' + source, ...extra(r)])]
     .map(line => line.map(quote).join(';')).join('\r\n');
 }

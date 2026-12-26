@@ -70,3 +70,37 @@ test('identifica a última observação dentro do intervalo, inclusive após uma
   const csv = historyCsv([apora], '201612', '202611');
   assert.ok(csv.includes('"201612";"00000000, BANCO DO BRASIL S.A., Agência, 1";"202012";"00000000, BANCO DO BRASIL S.A., PAA, 1"'));
 });
+
+test('a consulta posterior de correspondentes acompanha só o recorte conferido e os filtros', async () => {
+  const { correspondentSnapshot, correspondentCounts } = await import('../src/territory/network-history.js');
+  const snapshot = await read('correspondentes');
+  const full = { ...data, correspondents: snapshot };
+  const rows = compare('201612').filter(r => r.loss);
+  assert.equal(correspondentSnapshot(full, '201612', '202611', 'loss'), snapshot);
+  assert.equal(correspondentSnapshot(full, '201612', '202512', 'loss'), null);
+  assert.equal(correspondentSnapshot(full, '201712', '202611', 'loss'), null);
+  assert.equal(correspondentSnapshot(full, '201612', '202611', 'empty'), null);
+  assert.equal(correspondentSnapshot(data, '201612', '202611', 'loss'), null);
+  assert.equal(correspondentCounts(rows, {towns:{}}), null);
+  assert.deepEqual(Object.keys(snapshot.towns).sort(), rows.map(r => r.ibge).sort());
+  assert.deepEqual(correspondentCounts(rows, snapshot), {total:743, both:743, located:736});
+  const get = row => snapshot.towns[row.ibge];
+  assert.equal(rows.reduce((n,r) => n + get(r).records, 0), 7723);
+  assert.equal(rows.reduce((n,r) => n + get(r).both, 0), 6876);
+  const paa = rows.filter(r => r.loss === 'postOnly' && r.last?.units.length === 1 &&
+    r.last.units[0][0] === '60746948' && r.last.units[0][2] === 'PAA');
+  assert.equal(paa.filter(r => get(r).banks['60746948']).length, 604);
+  assert.equal(snapshot.towns['2511707'].records, 1);
+  const ap = rows.filter(r => r.uf === 'AP');
+  assert.equal(correspondentCounts(ap, snapshot).located, ap.length - 1);
+  const lines = historyCsv(rows, '201612', '202611', snapshot).split('\r\n');
+  assert.equal(lines.length, rows.length + 1);
+  assert.ok(lines.every(line => line.split('";"').length === 22));
+  assert.ok(lines.slice(1).every(line => line.endsWith('"N/D"')));
+  const outside = compare('201612').filter(r => r.lastAgency);
+  assert.equal(historyCsv(outside, '201612', '202611', snapshot), historyCsv(outside, '201612', '202611'));
+  const csv = historyCsv(ap, '201612', '202611', snapshot);
+  assert.ok(csv.includes('24/12/2026') && csv.includes('25/12/2026'));
+  assert.ok(csv.split('\r\n').find(line => line.includes('Pracuúba')).endsWith('"N/D";"N/D";"N/D"'));
+  assert.equal(historyCsv(ap, '201612', '202512', snapshot), historyCsv(ap, '201612', '202512'));
+});

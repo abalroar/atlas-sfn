@@ -40,6 +40,10 @@
 .nh-reading, .nh-city p { color: var(--tc-muted); max-width: 52ch; line-height: 1.45; text-wrap: pretty; }
 .nh-reading b, .nh-city b { color: var(--ink); font-weight: 650; }
 .nh .nh-reading p + p { margin-top: 10px; }
+.nh-pending { margin: 6px 0 13px; font-size: 14px; color: var(--ink); }
+.nh-pending summary { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.nh-pending button { display: block; padding-block: 6px; text-align: left; }
+.nh-pending button:hover { text-decoration: underline; }
 .nh-map { height: clamp(440px,60vh,700px); width: 100%; position: relative; }
 .nh-map svg { width: 100%; height: 100%; display: block; }
 .nh-map path, .nh-map circle { vector-effect: non-scaling-stroke; }
