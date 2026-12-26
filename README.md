@@ -82,6 +82,8 @@ O capítulo [A última agência](web/tools/LAST_BRANCH.md) abre em `?capitulo=ul
 
 Em `?view=rede`, o histórico municipal compara duas posições do Unicad. A consulta inclui perdas de agências, saídas do último posto, novas coberturas, série por município e exportação do recorte em CSV.
 
+O capítulo [Ritmo do Pix](https://matheusprat.es/atlas-sfn/?capitulo=ritmo-pix) compara as quantidades diárias de Pix liquidados no SPI com a média de cada mês. A [metodologia](experiments/atlas-explorer/EXPERIMENT.md#ritmo-do-pix) descreve o ajuste da data de referência ao calendário bancário.
+
 ## Organização
 
 | Pasta | Conteúdo |
